@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Modal,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,20 +53,12 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
   favoriteIds,
   onToggleFavorite,
   isOverlayOpen,
-  onCloseOverlay,
   currentEpg,
   epgList = [],
   onExitToHome,
-  onPreviousChannel,
-  onNextChannel,
   onOpenDrawer,
-  isPlaying = true,
-  onTogglePlayPause,
-  contentFit = 'contain',
-  onToggleContentFit,
   onResetOverlayTimer,
 }) => {
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showEpgModal, setShowEpgModal] = useState(false);
   const [previewChannel, setPreviewChannel] = useState<LiveChannel | null>(activeChannel);
   const channelsListRef = useRef<FlatList>(null);
@@ -139,7 +132,7 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
     return (
       <View style={styles.drawerOverlay} pointerEvents="box-none">
         <LinearGradient
-          colors={['rgba(8, 8, 12, 0.96)', 'rgba(12, 12, 16, 0.92)']}
+          colors={['#000000', 'rgba(8, 8, 8, 0.98)']}
           style={styles.drawerContainer}
         >
           {/* Top Bar inside Drawer */}
@@ -249,7 +242,10 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
             {/* Coluna 3: Detalhes Rápidos do Canal em Foco / EPG */}
             <View style={styles.detailsColumn}>
               {targetChannel ? (
-                <View style={styles.activeChannelPreview}>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.activeChannelPreview}
+                >
                   <View style={styles.previewLogoBox}>
                     {targetChannel.stream_icon ? (
                       <Image
@@ -258,7 +254,7 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                         contentFit="contain"
                       />
                     ) : (
-                      <Ionicons name="tv-outline" size={48} color="#666" />
+                      <Ionicons name="tv-outline" size={36} color="#666" />
                     )}
                     <View
                       style={[
@@ -266,14 +262,14 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                         !isTargetPlaying && { backgroundColor: 'rgba(0, 229, 255, 0.85)' },
                       ]}
                     >
-                      <Ionicons name={isTargetPlaying ? 'play' : 'eye'} size={12} color="#FFF" />
+                      <Ionicons name={isTargetPlaying ? 'play' : 'eye'} size={11} color="#FFF" />
                       <Text style={styles.previewNowPlayingText}>
                         {isTargetPlaying ? 'TOCANDO AGORA' : 'EM FOCO'}
                       </Text>
                     </View>
                   </View>
 
-                  <Text style={styles.previewChannelTitle} numberOfLines={2}>
+                  <Text style={styles.previewChannelTitle} numberOfLines={1}>
                     {targetChannel.name}
                   </Text>
 
@@ -282,7 +278,7 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                     <OSDActionButton
                       icon={isTargetFav ? 'star' : 'star-outline'}
                       iconColor={isTargetFav ? '#FFA000' : '#FFFFFF'}
-                      label={isTargetFav ? 'Remover dos Favoritos (⭐)' : 'Adicionar aos Favoritos (⭐)'}
+                      label={isTargetFav ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
                       variant="accent"
                       onPress={() => onToggleFavorite(targetChannel)}
                     />
@@ -303,16 +299,16 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                       </Text>
                     </View>
 
-                    <Text style={styles.epgProgramTitle} numberOfLines={2}>
+                    <Text style={styles.epgProgramTitle} numberOfLines={1}>
                       {currentEpg?.title || 'Programação Ao Vivo Sem Guia Detalhado'}
                     </Text>
 
                     {currentEpg?.description ? (
-                      <Text style={styles.epgProgramDesc} numberOfLines={3}>
+                      <Text style={styles.epgProgramDesc} numberOfLines={2}>
                         {currentEpg.description}
                       </Text>
                     ) : (
-                      <Text style={styles.epgProgramDesc} numberOfLines={2}>
+                      <Text style={styles.epgProgramDesc} numberOfLines={1}>
                         Sintonize para acompanhar a transmissão ao vivo em alta definição.
                       </Text>
                     )}
@@ -321,12 +317,11 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                   {/* Remote Navigation Shortcuts */}
                   <View style={styles.remoteTipsBox}>
                     <Text style={styles.remoteTipsTitle}>Comandos Rápidos</Text>
-                    <Text style={styles.remoteTipText}>• OK: Sintonizar e ver em tela cheia</Text>
+                    <Text style={styles.remoteTipText}>• OK: Sintonizar canal</Text>
                     <Text style={styles.remoteTipText}>• Segurar OK: Favoritar / Desfavoritar</Text>
-                    <Text style={styles.remoteTipText}>• Seta Direita: Acessar botões de detalhes</Text>
                     <Text style={styles.remoteTipText}>• Voltar: Fechar guia e expandir vídeo</Text>
                   </View>
-                </View>
+                </ScrollView>
               ) : (
                 <View style={styles.emptyDetails}>
                   <Text style={styles.emptyText}>Nenhum canal ativo</Text>
@@ -582,7 +577,7 @@ function CategoryListItem({
       <Ionicons
         name={isFavoriteTab ? 'star' : 'film-outline'}
         size={14}
-        color={isFocused ? '#070A12' : isFavoriteTab ? '#FFA000' : isSelected ? colors.primary : '#8E8E93'}
+        color={isFocused || isSelected ? '#000000' : isFavoriteTab ? '#FFA000' : '#8E8E93'}
         style={{ marginRight: 8 }}
       />
       <Text
@@ -638,7 +633,7 @@ function ChannelListItem({
         isFocused && styles.focusedItem,
       ]}
     >
-      <Text style={[styles.channelNumText, isFocused && styles.focusedChannelNumText]}>
+      <Text style={[styles.channelNumText, (isFocused || isPlaying) && styles.focusedChannelNumText]}>
         {String(num).padStart(3, '0')}
       </Text>
 
@@ -650,7 +645,7 @@ function ChannelListItem({
         />
       ) : (
         <View style={styles.channelItemLogoPlaceholder}>
-          <Ionicons name="tv" size={13} color={isFocused ? '#070A12' : '#888'} />
+          <Ionicons name="tv" size={13} color={(isFocused || isPlaying) ? '#000000' : '#888'} />
         </View>
       )}
 
@@ -658,7 +653,7 @@ function ChannelListItem({
         style={[
           styles.channelItemName,
           isPlaying && styles.channelItemNamePlaying,
-          isFocused && styles.focusedItemText,
+          (isFocused || isPlaying) && styles.focusedItemText,
         ]}
         numberOfLines={1}
       >
@@ -666,13 +661,13 @@ function ChannelListItem({
       </Text>
 
       {isPlaying && (
-        <View style={[styles.playingBadgePill, isFocused && { backgroundColor: '#070A12' }]}>
-          <Ionicons name="volume-high" size={13} color={isFocused ? colors.primary : '#FFF'} />
+        <View style={styles.playingBadgePill}>
+          <Ionicons name="volume-high" size={14} color="#000000" />
         </View>
       )}
 
       {isFavorite && (
-        <Ionicons name="star" size={14} color={isFocused ? '#070A12' : '#FFA000'} style={{ marginLeft: 6 }} />
+        <Ionicons name="star" size={14} color="#FFA000" style={{ marginLeft: 6 }} />
       )}
     </Pressable>
   );
@@ -714,7 +709,7 @@ function OSDActionButton({
       <Ionicons
         name={icon}
         size={16}
-        color={isFocused ? '#000000' : iconColor}
+        color={variant === 'accent' ? (iconColor === '#FFA000' ? '#D97706' : '#000000') : (isFocused ? '#000000' : iconColor)}
       />
       <Text
         style={[
@@ -723,6 +718,7 @@ function OSDActionButton({
             : variant === 'zapping'
             ? styles.quickActionText
             : styles.closeDrawerBtnText,
+          variant === 'accent' && { color: '#000000' },
           isFocused && { color: '#000000', fontWeight: '900' },
         ]}
       >
@@ -740,9 +736,9 @@ const styles = StyleSheet.create({
     zIndex: 99,
   },
   drawerContainer: {
-    width: '68%',
+    width: '74%',
     height: '100%',
-    padding: 16,
+    padding: 12,
     borderRightWidth: 1,
     borderRightColor: '#25252A',
   },
@@ -795,17 +791,17 @@ const styles = StyleSheet.create({
   exitBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: 'rgba(255, 106, 0, 0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: '#FFFFFF',
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: '#FFFFFF',
   },
   exitBtnText: {
-    color: colors.primary,
+    color: '#000000',
     fontSize: 11,
-    fontWeight: 'bold',
+    fontWeight: '800',
     marginLeft: 6,
   },
 
@@ -862,7 +858,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   catItemSelected: {
-    backgroundColor: 'rgba(255, 106, 0, 0.16)',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   catItemText: {
     color: '#909096',
@@ -871,8 +868,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   catItemTextSelected: {
-    color: colors.primary,
-    fontWeight: 'bold',
+    color: '#000000',
+    fontWeight: '900',
   },
 
   // Channel Item
@@ -881,18 +878,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 8,
-    borderRadius: 6,
+    borderRadius: 8,
     marginVertical: 2,
     borderWidth: 1.5,
     borderColor: 'transparent',
   },
   channelItemPlaying: {
-    backgroundColor: 'rgba(255, 160, 0, 0.2)',
-    borderColor: 'rgba(255, 160, 0, 0.4)',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   channelNumText: {
     color: '#606066',
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     marginRight: 6,
   },
@@ -918,11 +915,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   channelItemNamePlaying: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
+    color: '#000000',
+    fontWeight: '900',
   },
   playingBadgePill: {
-    backgroundColor: colors.primary,
     paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 4,
@@ -932,131 +928,125 @@ const styles = StyleSheet.create({
   // Focus states
   focusedItem: {
     borderColor: '#FFFFFF',
-    backgroundColor: colors.primary, // #00E5FF Axi Neon Cyan
-    borderWidth: 2.5,
-    transform: [{ scale: 1.06 }],
-    elevation: 12,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 10,
+    backgroundColor: colors.focusGray, // #E0E0E0 (Cinza claro selecionado)
+    borderWidth: 2,
+    transform: [{ scale: 1.03 }],
+    elevation: 8,
   },
   focusedItemText: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   focusedChannelNumText: {
-    color: '#070A12',
-    fontWeight: '900',
+    color: '#000000',
+    fontWeight: 'bold',
   },
   focusedButton: {
     borderColor: '#FFFFFF',
-    backgroundColor: colors.primary, // #00E5FF (Cores do sistema Axi)
-    borderWidth: 2.5,
-    transform: [{ scale: 1.10 }],
-    elevation: 14,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 10,
+    backgroundColor: colors.focusGray, // #E0E0E0
+    borderWidth: 2,
+    transform: [{ scale: 1.06 }],
+    elevation: 10,
   },
 
   // Details Column
   activeChannelPreview: {
-    flex: 1,
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingBottom: 8,
   },
   previewLogoBox: {
-    height: 100,
+    height: 60,
     backgroundColor: '#141418',
-    borderRadius: 8,
+    borderRadius: 6,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
     overflow: 'hidden',
   },
   previewLogoImage: {
-    width: 90,
-    height: 60,
+    width: 68,
+    height: 38,
   },
   previewNowPlayingBadge: {
     position: 'absolute',
-    bottom: 6,
-    left: 6,
+    bottom: 4,
+    left: 4,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(229, 45, 39, 0.85)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 3,
   },
   previewNowPlayingText: {
     color: '#FFF',
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: 'bold',
-    marginLeft: 4,
+    marginLeft: 3,
   },
   previewChannelTitle: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: 'bold',
-    marginTop: 10,
-    marginBottom: 6,
+    marginTop: 4,
+    marginBottom: 4,
   },
   detailsActionsContainer: {
-    marginVertical: 6,
-    gap: 6,
+    marginVertical: 4,
+    gap: 4,
   },
   epgBox: {
     backgroundColor: '#141418',
     borderRadius: 6,
-    padding: 10,
-    marginTop: 6,
+    padding: 7,
+    marginTop: 4,
   },
   epgLiveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   badgeLiveSmall: {
     backgroundColor: '#E52D27',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 1.5,
     borderRadius: 3,
-    marginRight: 6,
+    marginRight: 5,
   },
   badgeLiveSmallText: {
     color: '#FFF',
-    fontSize: 8,
+    fontSize: 7.5,
     fontWeight: 'bold',
   },
   epgTimeLabel: {
     color: '#8E8E93',
-    fontSize: 10,
+    fontSize: 9.5,
   },
   epgProgramTitle: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: 'bold',
-    marginVertical: 4,
+    marginVertical: 2,
   },
   epgProgramDesc: {
     color: '#8E8E93',
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 10,
+    lineHeight: 13,
   },
   remoteTipsBox: {
-    marginTop: 'auto',
+    marginTop: 6,
     backgroundColor: '#111116',
-    padding: 10,
+    padding: 6,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: '#1E1E24',
   },
   remoteTipsTitle: {
     color: colors.primaryAmber,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: 'bold',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   remoteTipText: {
     color: '#7E7E84',
@@ -1295,11 +1285,11 @@ const styles = StyleSheet.create({
   overlayLiveLine: {
     flex: 1,
     height: 3,
-    backgroundColor: '#FF9800',
+    backgroundColor: '#FFFFFF',
     borderRadius: 2,
   },
   overlayLiveLineText: {
-    color: '#FF9800',
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: 'bold',
     marginLeft: 12,
@@ -1318,18 +1308,18 @@ const styles = StyleSheet.create({
   overlayPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(28, 34, 48, 0.85)',
+    backgroundColor: '#1C1C1E',
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 24,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   overlayPillBtnFocused: {
-    backgroundColor: colors.primary, // #00E5FF
+    backgroundColor: colors.focusGray, // #E0E0E0 (Cinza claro selecionado)
     borderColor: '#FFFFFF',
-    borderWidth: 2.5,
-    transform: [{ scale: 1.08 }],
+    borderWidth: 2,
+    transform: [{ scale: 1.06 }],
     elevation: 10,
   },
   overlayPillBtnText: {
@@ -1338,7 +1328,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   overlayPillBtnTextFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   overlayWatermarkLogo: {

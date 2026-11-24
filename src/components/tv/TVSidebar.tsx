@@ -10,7 +10,7 @@ import {
 import { useRouter, usePathname } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { tvColors } from '../../theme/tvTheme';
 
 interface MenuItem {
   id: string;
@@ -61,12 +61,14 @@ export const TVSidebar: React.FC = () => {
       ]}
     >
       {/* Brand Header */}
-      <View style={styles.brandHeader}>
-        <Image
-          source={require('../../../assets/emblem_transparent.png')}
-          style={styles.brandEmblem}
-          contentFit="contain"
-        />
+      <View style={[styles.brandHeader, isExpanded && styles.brandHeaderExpanded]}>
+        <View style={styles.brandBadge}>
+          <Image
+            source={require('../../../assets/logo_silver.png')}
+            style={styles.brandEmblem}
+            contentFit="cover"
+          />
+        </View>
         {isExpanded && (
           <View style={styles.brandTextContainer}>
             <Text style={styles.brandTitle}>
@@ -130,6 +132,25 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
 }) => {
   const [isFocused, setIsFocused] = useState(false);
 
+  // Se focado: Cinza Claro (#E0E0E0) e ícone/texto Preto (#000000)
+  // Se ativo (tela atual): Branco (#FFFFFF) e ícone/texto Preto (#000000)
+  // Se inativo: Fundo transparente e ícone/texto cinza (#8E95A5)
+  const getItemBackgroundColor = () => {
+    if (isFocused) return tvColors.focusGray; // #E0E0E0
+    if (isActive) return '#FFFFFF';
+    return 'transparent';
+  };
+
+  const getItemIconColor = () => {
+    if (isFocused || isActive) return '#000000';
+    return '#8E95A5';
+  };
+
+  const getItemTextColor = () => {
+    if (isFocused || isActive) return '#000000';
+    return '#8E95A5';
+  };
+
   return (
     <Pressable
       focusable={true}
@@ -144,21 +165,21 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
       onPress={onPress}
       style={[
         styles.itemContainer,
-        isActive && styles.itemActive,
+        { backgroundColor: getItemBackgroundColor() },
         isFocused && styles.itemFocused,
       ]}
     >
       <Ionicons
         name={item.icon}
         size={22}
-        color={isFocused ? colors.focusRing : isActive ? colors.primary : '#9AA4BC'}
+        color={getItemIconColor()}
       />
       {isExpanded && (
         <Text
           style={[
             styles.itemLabel,
-            isActive && styles.itemLabelActive,
-            isFocused && styles.itemLabelFocused,
+            { color: getItemTextColor() },
+            (isActive || isFocused) && styles.itemLabelActive,
           ]}
           numberOfLines={1}
         >
@@ -172,16 +193,16 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
 const styles = StyleSheet.create({
   container: {
     height: '100%',
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
     borderRightWidth: 1,
-    borderRightColor: '#1B2338',
+    borderRightColor: '#1A1A1A',
     paddingVertical: 16,
     paddingHorizontal: 8,
     alignItems: 'center',
     zIndex: 100,
   },
   expandedContainer: {
-    backgroundColor: 'rgba(7, 10, 18, 0.98)',
+    backgroundColor: 'rgba(0, 0, 0, 0.98)',
     elevation: 20,
     shadowColor: '#000',
     shadowOffset: { width: 4, height: 0 },
@@ -193,13 +214,33 @@ const styles = StyleSheet.create({
   brandHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    justifyContent: 'center',
+    marginBottom: 22,
     width: '100%',
-    paddingLeft: 4,
+  },
+  brandHeaderExpanded: {
+    justifyContent: 'flex-start',
+    paddingLeft: 2,
+  },
+  brandBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#0A0C12',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 4,
   },
   brandEmblem: {
-    width: 38,
-    height: 38,
+    width: '100%',
+    height: '100%',
   },
   brandTextContainer: {
     marginLeft: 12,
@@ -211,10 +252,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   brandTvText: {
-    color: colors.primaryAmber,
+    color: '#CCCCCC',
   },
   brandSubtitle: {
-    color: colors.primary,
+    color: '#8E95A5',
     fontSize: 9,
     fontWeight: 'bold',
     letterSpacing: 1.5,
@@ -229,31 +270,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 12,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 10,
     marginVertical: 4,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: 'transparent',
   },
-  itemActive: {
-    backgroundColor: 'rgba(0, 229, 255, 0.12)',
-  },
   itemFocused: {
-    borderColor: colors.focusRing,
-    backgroundColor: 'rgba(0, 229, 255, 0.22)',
+    borderColor: '#FFFFFF',
     transform: [{ scale: Platform.isTV ? 1.05 : 1.02 }],
   },
   itemLabel: {
-    color: '#9AA4BC',
     fontSize: 14,
     fontWeight: '600',
     marginLeft: 14,
   },
   itemLabelActive: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-  },
-  itemLabelFocused: {
-    color: '#FFFFFF',
+    fontWeight: '900',
   },
   footer: {
     flexDirection: 'row',

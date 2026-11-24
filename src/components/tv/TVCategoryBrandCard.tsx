@@ -42,7 +42,7 @@ export const TVCategoryBrandCard: React.FC<TVCategoryBrandCardProps> = ({
         styles.card,
         {
           borderColor: isFocused ? '#FFFFFF' : accentColor,
-          backgroundColor: isFocused ? accentColor : '#0E1322',
+          backgroundColor: isFocused ? accentColor : '#000000',
           shadowColor: accentColor,
         },
         isFocused && styles.cardFocused,

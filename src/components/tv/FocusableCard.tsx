@@ -123,13 +123,13 @@ const styles = StyleSheet.create({
     marginRight: 14,
   },
   focused: {
-    borderColor: colors.focusRing,
+    borderColor: '#FFFFFF',
     transform: [{ scale: Platform.isTV ? 1.06 : 1.04 }],
     elevation: 12,
-    shadowColor: colors.primary,
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.9,
-    shadowRadius: 12,
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
     zIndex: 10,
   },
   placeholder: {
@@ -161,15 +161,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   badgeContainer: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 4,
   },
   badgeText: {
-    color: '#FFFFFF',
+    color: '#000000',
     fontSize: 10,
-    fontWeight: 'bold',
+    fontWeight: '900',
     textTransform: 'uppercase',
   },
   ratingBadge: {

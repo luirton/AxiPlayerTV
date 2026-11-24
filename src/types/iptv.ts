@@ -152,4 +152,7 @@ export interface SavedAccount {
   m3uUrl?: string;
   createdAt: number;
   lastLogin: number;
+  expDate?: string | null;
+  status?: string;
+  maxConnections?: string;
 }

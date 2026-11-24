@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -24,7 +24,7 @@ import { storage, WatchProgressItem } from '../../src/services/storage';
 import { enrichMediaMetadata, EnrichedMetadata } from '../../src/services/metadataEnricher';
 import { cleanCategoryName } from '../../src/utils/categoryFormatter';
 import { colors } from '../../src/theme/colors';
-import { tvColors, tvStyles } from '../../src/theme/tvTheme';
+import { tvStyles } from '../../src/theme/tvTheme';
 import {
   Category,
   SeriesStream,
@@ -36,16 +36,16 @@ type SortMode = 'default' | 'asc' | 'desc';
 
 export default function TVSeriesScreen() {
   const router = useRouter();
-  const { categoryId: targetCategoryId } = useLocalSearchParams<{ categoryId?: string }>();
+  const { categoryId: targetCategoryId, seriesId: targetSeriesId, seriesTitle: targetSeriesTitle } = useLocalSearchParams<{ categoryId?: string; seriesId?: string; seriesTitle?: string }>();
 
   // Catalog State
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [seriesList, setSeriesList] = useState<SeriesStream[]>([]);
-  const [focusedSeries, setFocusedSeries] = useState<SeriesStream | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [isLoading, setIsLoading] = useState(true);
+  const [isContentLoading, setIsContentLoading] = useState(false);
 
   // Details Modal State (Imagem 4)
   const [selectedSeriesForDetails, setSelectedSeriesForDetails] = useState<SeriesStream | null>(null);
@@ -58,7 +58,6 @@ export default function TVSeriesScreen() {
   const [isInWatchLater, setIsInWatchLater] = useState<boolean>(false);
   const [hasEpisodeProgress, setHasEpisodeProgress] = useState<boolean>(false);
   const [savedEpisodeProgress, setSavedEpisodeProgress] = useState<WatchProgressItem | null>(null);
-  const [isLoadingDetails, setIsLoadingDetails] = useState<boolean>(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -104,7 +103,12 @@ export default function TVSeriesScreen() {
 
       setFavoriteIds(favIds || []);
 
-      const allCategories: Category[] = [];
+      const allCategories: Category[] = [
+        {
+          category_id: 'all',
+          category_name: 'Todas as Séries',
+        },
+      ];
       if (favIds && favIds.length > 0) {
         allCategories.push({
           category_id: 'favorites',
@@ -121,7 +125,14 @@ export default function TVSeriesScreen() {
           if (match) initialCat = match;
         }
         setSelectedCategory(initialCat);
-        loadSeries(initialCat.category_id, cats[0]?.category_id);
+        await loadSeries(initialCat.category_id, cats[0]?.category_id);
+      }
+
+      if (targetSeriesId) {
+        handleOpenDetails({
+          series_id: Number(targetSeriesId),
+          name: targetSeriesTitle || '',
+        } as any);
       }
     } catch (err) {
       console.error('Error loading series categories:', err);
@@ -131,6 +142,7 @@ export default function TVSeriesScreen() {
   };
 
   const loadSeries = async (categoryId: string, fallbackRealCatId?: string) => {
+    setIsContentLoading(true);
     try {
       let list: SeriesStream[] = [];
       if (categoryId === 'favorites') {
@@ -138,29 +150,23 @@ export default function TVSeriesScreen() {
         if (list.length === 0 && fallbackRealCatId) {
           list = await xtreamClient.getSeries(fallbackRealCatId);
         }
+      } else if (categoryId === 'all') {
+        list = await xtreamClient.getSeries('all');
       } else {
         list = await xtreamClient.getSeries(categoryId);
       }
 
       setSeriesList(list || []);
-      if (list && list.length > 0) {
-        setFocusedSeries(list[0]);
-      } else {
-        setFocusedSeries(null);
-      }
     } catch (err) {
       console.error('Error loading series:', err);
+    } finally {
+      setIsContentLoading(false);
     }
-  };
-
-  const handleFocusSeries = (series: SeriesStream) => {
-    setFocusedSeries(series);
   };
 
   // Abre a Tela de Detalhes da Série (Imagem 4) ao clicar no card
   const handleOpenDetails = async (series: SeriesStream) => {
     setSelectedSeriesForDetails(series);
-    setIsLoadingDetails(true);
 
     try {
       const [info, meta, inList, inLater] = await Promise.all([
@@ -187,8 +193,6 @@ export default function TVSeriesScreen() {
       }
     } catch (e) {
       console.warn('Erro ao carregar detalhes da série:', e);
-    } finally {
-      setIsLoadingDetails(false);
     }
   };
 
@@ -299,11 +303,6 @@ export default function TVSeriesScreen() {
     if (selectedCategory?.category_id === 'favorites') {
       const updatedFavs = await storage.getFavoriteSeries();
       setSeriesList(updatedFavs);
-      if (updatedFavs.length > 0) {
-        handleFocusSeries(updatedFavs[0]);
-      } else {
-        setFocusedSeries(null);
-      }
     }
   };
 
@@ -384,13 +383,15 @@ export default function TVSeriesScreen() {
         <View style={styles.categoryInfoBar}>
           <TVBackButton
             onPress={() => (router.canGoBack() ? router.back() : router.push('/(tv)/home'))}
-            label=""
+            label="Voltar"
             style={{ marginRight: 14 }}
           />
 
           <View style={styles.categoryTitleGroup}>
             <Text style={styles.categoryMainTitle}>
-              {selectedCategory?.category_id === 'favorites'
+              {selectedCategory?.category_id === 'all'
+                ? 'TODAS AS SÉRIES'
+                : selectedCategory?.category_id === 'favorites'
                 ? selectedCategory.category_name.toUpperCase()
                 : cleanCategoryName(selectedCategory?.category_name || '', 'series').toUpperCase() || 'SÉRIES'}
             </Text>
@@ -434,7 +435,13 @@ export default function TVSeriesScreen() {
               return (
                 <FocusablePill
                   key={cat.category_id}
-                  label={cat.category_id === 'favorites' ? cat.category_name : cleanCategoryName(cat.category_name, 'series')}
+                  label={
+                    cat.category_id === 'all'
+                      ? 'Todas as Séries'
+                      : cat.category_id === 'favorites'
+                      ? cat.category_name
+                      : cleanCategoryName(cat.category_name, 'series')
+                  }
                   variant="category"
                   isSelected={isSelected}
                   onPress={() => {
@@ -452,37 +459,52 @@ export default function TVSeriesScreen() {
       {/* 2. GRADE (GRID) DE SÉRIES COM ROLAGEM VERTICAL                 */}
       {/* ============================================================== */}
       <View style={styles.gridWrapper}>
-        <FlatList
-          data={sortedSeries}
-          keyExtractor={(item) => String(item.series_id)}
-          numColumns={6}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={18}
-          maxToRenderPerBatch={24}
-          windowSize={9}
-          contentContainerStyle={styles.gridContent}
-          columnWrapperStyle={styles.gridRow}
-          renderItem={({ item }) => {
-            const isFav = favoriteIds.includes(item.series_id);
-            return (
-              <FocusableCard
-                title={item.name}
-                imageUrl={item.cover}
-                type="series"
-                rating={
-                  item.rating_5based
-                    ? (Number(item.rating_5based) * 2).toFixed(1)
-                    : undefined
-                }
-                width={128}
-                aspectRatio={2 / 3}
-                badge={isFav ? '⭐' : undefined}
-                onFocus={() => handleFocusSeries(item)}
-                onPress={() => handleOpenDetails(item)}
-              />
-            );
-          }}
-        />
+        {isContentLoading ? (
+          <View style={styles.contentLoadingContainer}>
+            <ActivityIndicator size="large" color="#FFFFFF" />
+            <Text style={styles.contentLoadingTitle}>
+              {selectedCategory?.category_id === 'all'
+                ? 'Carregando Todas as Séries...'
+                : 'Carregando Séries...'}
+            </Text>
+            <Text style={styles.contentLoadingSub}>
+              {selectedCategory?.category_id === 'all'
+                ? 'Por favor, aguarde... Estamos sincronizando o catálogo completo de séries com o servidor.'
+                : 'Sincronizando as séries da categoria selecionada...'}
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={sortedSeries}
+            keyExtractor={(item) => String(item.series_id)}
+            numColumns={6}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={18}
+            maxToRenderPerBatch={24}
+            windowSize={9}
+            contentContainerStyle={styles.gridContent}
+            columnWrapperStyle={styles.gridRow}
+            renderItem={({ item }) => {
+              const isFav = favoriteIds.includes(item.series_id);
+              return (
+                <FocusableCard
+                  title={item.name}
+                  imageUrl={item.cover}
+                  type="series"
+                  rating={
+                    item.rating_5based
+                      ? (Number(item.rating_5based) * 2).toFixed(1)
+                      : undefined
+                  }
+                  width={128}
+                  aspectRatio={2 / 3}
+                  badge={isFav ? '⭐' : undefined}
+                  onPress={() => handleOpenDetails(item)}
+                />
+              );
+            }}
+          />
+        )}
       </View>
 
       {/* ============================================================== */}
@@ -514,7 +536,7 @@ export default function TVSeriesScreen() {
               />
             ) : null}
             <LinearGradient
-              colors={['rgba(7, 10, 18, 0.85)', 'rgba(7, 10, 18, 0.96)', '#070A12']}
+              colors={['rgba(0, 0, 0, 0.85)', 'rgba(0, 0, 0, 0.96)', '#000000']}
               style={StyleSheet.absoluteFill}
             />
 
@@ -586,7 +608,7 @@ export default function TVSeriesScreen() {
                       focusedActionBtn === 'play' && styles.watchButtonFocused,
                     ]}
                   >
-                    <Ionicons name="play" size={20} color="#070A12" />
+                    <Ionicons name="play" size={20} color="#000000" />
                     <Text style={styles.watchButtonText}>
                       {hasEpisodeProgress
                         ? focusedEpisode
@@ -831,11 +853,11 @@ export default function TVSeriesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   centerContainer: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -849,9 +871,9 @@ const styles = StyleSheet.create({
   topHeaderArea: {
     paddingTop: 16,
     paddingHorizontal: 24,
-    backgroundColor: '#0A0E18',
+    backgroundColor: '#000000',
     borderBottomWidth: 1,
-    borderBottomColor: '#161B2E',
+    borderBottomColor: '#1A1A1A',
   },
   categoryInfoBar: {
     flexDirection: 'row',
@@ -863,17 +885,17 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#2A2A2A',
   },
   catalogBackBtnFocused: {
-    borderColor: colors.focusRing,
-    backgroundColor: 'rgba(0, 229, 255, 0.25)',
-    transform: [{ scale: 1.1 }],
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
+    transform: [{ scale: 1.08 }],
   },
   categoryTitleGroup: {
     flex: 1,
@@ -898,16 +920,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#2A2A2A',
   },
   sortPillSelected: {
-    backgroundColor: colors.primary, // #00E5FF (Cores do sistema)
-    borderColor: colors.primary,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   sortPillFocused: {
-    borderColor: colors.focusRing,
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
     transform: [{ scale: 1.05 }],
   },
   sortPillText: {
@@ -916,7 +939,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sortPillTextSelected: {
-    color: '#FFFFFF',
+    color: '#000000',
     fontWeight: '900',
   },
   categoriesBarWrapper: {
@@ -930,17 +953,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 16,
-    backgroundColor: '#151C30',
+    backgroundColor: '#181818',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#262626',
   },
   catPillSelected: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.15)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
   },
   catPillFocused: {
-    borderColor: colors.focusRing,
-    backgroundColor: 'rgba(0, 229, 255, 0.3)',
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
     transform: [{ scale: 1.05 }],
   },
   catPillText: {
@@ -949,7 +972,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   catPillTextSelected: {
-    color: '#FFFFFF',
+    color: '#000000',
     fontWeight: '900',
   },
 
@@ -967,11 +990,32 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 14,
   },
+  contentLoadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  contentLoadingTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginTop: 16,
+    letterSpacing: 0.5,
+  },
+  contentLoadingSub: {
+    color: '#8E95A5',
+    fontSize: 13,
+    marginTop: 8,
+    textAlign: 'center',
+    maxWidth: 480,
+    lineHeight: 18,
+  },
 
   /* 4. Tela de Detalhes Completa da Série (Imagem 4) */
   detailsScreenContainer: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   detailsTopBar: {
     flexDirection: 'row',
@@ -979,11 +1023,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 18,
     paddingBottom: 12,
-    backgroundColor: 'rgba(7, 10, 18, 0.95)',
+    backgroundColor: '#000000',
     zIndex: 20,
     gap: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#161B2E',
+    borderBottomColor: '#1A1A1A',
   },
   detailsBackCircleBtn: {
     width: 40,
@@ -1048,19 +1092,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   destaqueBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: colors.secondary, // #A855F7 (Cores do sistema)
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
+    ...tvStyles.badgeDestaque,
   },
   destaqueBadgeText: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-    fontSize: 9,
-    letterSpacing: 0.5,
+    ...tvStyles.badgeDestaqueText,
   },
   heroInfoCol: {
     flex: 1,
@@ -1286,17 +1321,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#2A2A2A',
   },
   seasonPillSelected: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.15)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
   },
   seasonPillFocused: {
-    borderColor: colors.focusRing,
-    backgroundColor: 'rgba(0, 229, 255, 0.3)',
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
     transform: [{ scale: 1.05 }],
   },
   seasonPillText: {
@@ -1305,7 +1340,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   seasonPillTextSelected: {
-    color: '#FFFFFF',
+    color: '#000000',
     fontWeight: '900',
   },
   episodesScroll: {
@@ -1314,19 +1349,19 @@ const styles = StyleSheet.create({
   },
   episodeCard: {
     width: 220,
-    backgroundColor: '#0E1322',
+    backgroundColor: '#141414',
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: 'transparent',
   },
   episodeCardFocused: {
-    borderColor: colors.focusRing,
+    borderColor: '#FFFFFF',
     transform: [{ scale: 1.05 }],
   },
   episodeThumbBox: {
     height: 124,
-    backgroundColor: '#151C30',
+    backgroundColor: '#181818',
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',

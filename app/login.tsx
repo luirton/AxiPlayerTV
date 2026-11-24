@@ -1,23 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View,
   Text,
   TextInput,
   StyleSheet,
   ScrollView,
-  Platform,
   Alert,
-  ActivityIndicator,
   Pressable,
   Linking,
-  useWindowDimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../src/theme/colors';
-import { XtreamClient, xtreamClient } from '../src/services/xtreamClient';
+import { XtreamClient } from '../src/services/xtreamClient';
 import { storage } from '../src/services/storage';
 import { SavedAccount } from '../src/types/iptv';
 import { FocusableButton } from '../src/components/tv/FocusableButton';
@@ -26,7 +23,6 @@ import { fetchAndParseM3u } from '../src/services/m3uParser';
 
 export default function TVLoginScreen() {
   const router = useRouter();
-  const { width, height } = useWindowDimensions();
 
   const [activeTab, setActiveTab] = useState<'link' | 'xtream'>('link');
 
@@ -118,6 +114,9 @@ export default function TVLoginScreen() {
             password: parsed.password,
             createdAt: Date.now(),
             lastLogin: Date.now(),
+            expDate: auth.user_info?.exp_date || null,
+            status: auth.user_info?.status || 'Active',
+            maxConnections: auth.user_info?.max_connections,
           };
 
           await storage.saveAccount(account);
@@ -145,6 +144,9 @@ export default function TVLoginScreen() {
               password: parsed.password,
               createdAt: Date.now(),
               lastLogin: Date.now(),
+              expDate: authAlt.user_info?.exp_date || null,
+              status: authAlt.user_info?.status || 'Active',
+              maxConnections: authAlt.user_info?.max_connections,
             };
 
             await storage.saveAccount(account);
@@ -256,6 +258,9 @@ export default function TVLoginScreen() {
         password: password.trim(),
         createdAt: Date.now(),
         lastLogin: Date.now(),
+        expDate: auth.user_info?.exp_date || null,
+        status: auth.user_info?.status || 'Active',
+        maxConnections: auth.user_info?.max_connections,
       };
 
       await storage.saveAccount(account);
@@ -327,7 +332,7 @@ export default function TVLoginScreen() {
         <View style={styles.leftCol}>
           <View style={styles.brandBox}>
             <Image
-              source={require('../assets/emblem_transparent.png')}
+              source={require('../assets/icon.png')}
               style={styles.brandEmblem}
               contentFit="contain"
             />
@@ -360,7 +365,7 @@ export default function TVLoginScreen() {
             onPress={() => Linking.openURL('https://github.com/luirton')}
           >
             <Ionicons name="logo-github" size={16} color={colors.primary} />
-            <Text style={styles.authorText}>Created by Luirton Gurgel</Text>
+            <Text style={styles.authorText}>Create by Axion</Text>
           </Pressable>
         </View>
 
@@ -646,7 +651,7 @@ export default function TVLoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   splitLayout: {
     flex: 1,
@@ -668,10 +673,11 @@ const styles = StyleSheet.create({
   brandEmblem: {
     width: 64,
     height: 64,
+    borderRadius: 14,
     marginBottom: 10,
-    shadowColor: '#00E5FF',
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.35,
     shadowRadius: 10,
   },
   brandTitle: {
@@ -681,7 +687,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   brandTv: {
-    color: colors.primaryAmber,
+    color: '#CCCCCC',
     fontWeight: '900',
   },
   brandSubtitle: {
@@ -690,9 +696,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   instructionCard: {
-    backgroundColor: '#0E1322',
-    borderWidth: 1,
-    borderColor: '#1B2338',
+    backgroundColor: '#121212',
+    borderWidth: 1.5,
+    borderColor: '#242424',
     borderRadius: 10,
     padding: 14,
     marginTop: 14,
@@ -715,7 +721,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   keyBadge: {
-    color: colors.primary,
+    color: '#FFFFFF',
     fontWeight: 'bold',
   },
   authorBox: {
@@ -730,8 +736,8 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   authorBoxFocused: {
-    borderColor: colors.primary,
-    backgroundColor: '#0E1322',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#1E1E1E',
   },
   authorText: {
     color: '#8A92A6',
@@ -742,10 +748,10 @@ const styles = StyleSheet.create({
   /* Right Column */
   rightCol: {
     flex: 1,
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#1B2338',
+    borderWidth: 1.5,
+    borderColor: '#242424',
     overflow: 'hidden',
     padding: 18,
   },
@@ -762,18 +768,18 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#101628',
-    borderWidth: 2,
-    borderColor: 'transparent',
+    backgroundColor: '#1C1C1E',
+    borderWidth: 1.5,
+    borderColor: '#2A2A2A',
   },
   tabBtnActive: {
-    backgroundColor: '#151C30',
-    borderColor: colors.primary,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   tabBtnFocused: {
-    borderColor: colors.primary,
+    borderColor: '#FFFFFF',
     transform: [{ scale: 1.02 }],
-    backgroundColor: '#1E2845',
+    backgroundColor: colors.focusGray,
   },
   tabBtnText: {
     color: '#9AA4BC',
@@ -781,8 +787,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   tabBtnTextActive: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
+    color: '#000000',
+    fontWeight: '900',
   },
 
   /* Form Elements */
@@ -802,9 +808,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   input: {
-    backgroundColor: '#101628',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1B2338',
+    borderColor: '#2A2A2A',
     borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -816,11 +822,11 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   inputFocused: {
-    borderColor: colors.primary,
-    backgroundColor: '#0B2238',
-    shadowColor: colors.primary,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#262626',
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.35,
     shadowRadius: 6,
     elevation: 4,
   },
@@ -916,16 +922,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#101628',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1B2338',
+    borderColor: '#2A2A2A',
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   savedCardFocused: {
-    borderColor: colors.primary,
-    backgroundColor: '#0B2238',
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
     transform: [{ scale: 1.02 }],
   },
   savedTextWrapper: {
@@ -937,7 +943,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   savedNameFocused: {
-    color: colors.primary,
+    color: '#000000',
+    fontWeight: '900',
   },
   savedDetails: {
     color: '#8A92A6',
@@ -945,13 +952,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   quickConnectBadge: {
-    backgroundColor: 'rgba(0, 229, 255, 0.12)',
+    backgroundColor: '#000000',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 6,
   },
   quickConnectText: {
-    color: colors.primary,
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
   },

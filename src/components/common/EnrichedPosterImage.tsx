@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ActivityIndicator, Platform, StyleProp, ViewStyle } from 'react-native';
+import { useState, useEffect } from 'react';
+import { View, StyleSheet, ActivityIndicator, StyleProp, ViewStyle } from 'react-native';
 import { Image, ImageStyle } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { getEnrichedPoster } from '../../services/metadataEnricher';

@@ -284,18 +284,52 @@ export class XtreamClient {
     const isAll = !categoryId || categoryId === 'all';
     if (!isAll) {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
-    }
-    const timeout = isAll ? 45000 : 12000;
-    try {
-      const res = await this.fetchJson<any>(url, timeout);
+      const res = await this.fetchJson<any>(url, 15000);
       return Array.isArray(res) ? res : [];
-    } catch (e) {
-      if (isAll) {
-        console.warn('Falha graciosa ao carregar catálogo completo de VOD:', e);
-        return [];
-      }
-      throw e;
     }
+
+    // 1. Tenta carregar o catálogo completo geral
+    try {
+      const res = await this.fetchJson<any>(url, 30000);
+      if (Array.isArray(res) && res.length > 0) {
+        return res;
+      }
+    } catch (e) {
+      console.warn('Consulta geral de VOD falhou ou o servidor IPTV bloqueou sem categoria:', e);
+    }
+
+    // 2. Fallback Inteligente: se o servidor bloquear consulta sem categoria ou expirar o tempo,
+    // busca em paralelo as primeiras categorias para garantir que o usuário tenha títulos imediatamente
+    try {
+      const cats = await this.getVodCategories();
+      if (cats && cats.length > 0) {
+        const topCats = cats.slice(0, 5);
+        const promises = topCats.map((cat) =>
+          this.fetchJson<any>(`${this.getBaseApiUrl()}&action=get_vod_streams&category_id=${encodeURIComponent(cat.category_id)}`, 12000)
+            .catch(() => [])
+        );
+        const results = await Promise.all(promises);
+        const merged: VodMovie[] = [];
+        const seenIds = new Set<number>();
+        for (const list of results) {
+          if (Array.isArray(list)) {
+            for (const item of list) {
+              if (item && item.stream_id && !seenIds.has(item.stream_id)) {
+                seenIds.add(item.stream_id);
+                merged.push(item);
+              }
+            }
+          }
+        }
+        if (merged.length > 0) {
+          return merged;
+        }
+      }
+    } catch (fallbackErr) {
+      console.warn('Erro no fallback de categorias VOD:', fallbackErr);
+    }
+
+    return [];
   }
 
   public async getVodInfo(vodId: number): Promise<any> {
@@ -314,13 +348,13 @@ export class XtreamClient {
     const isAll = !categoryId || categoryId === 'all';
     if (!isAll) {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
-      const res = await this.fetchJson<any>(url, 12000);
+      const res = await this.fetchJson<any>(url, 15000);
       return Array.isArray(res) ? res : [];
     }
 
-    // Consulta geral com 45 segundos e fallback automático para a primeira categoria
+    // 1. Tenta consulta geral de todas as séries
     try {
-      const res = await this.fetchJson<any>(url, 45000);
+      const res = await this.fetchJson<any>(url, 30000);
       if (Array.isArray(res) && res.length > 0) {
         return res;
       }
@@ -328,17 +362,34 @@ export class XtreamClient {
       console.warn('Consulta geral de séries falhou ou expirou. Acionando fallback...', e);
     }
 
-    // Fallback Automático para Séries: se getSeries() sem parâmetro falhar ou retornar vazio
+    // 2. Fallback Inteligente para Séries: busca em paralelo as primeiras categorias
     try {
       const cats = await this.getSeriesCategories();
       if (cats && cats.length > 0) {
-        const firstCatId = cats[0].category_id;
-        const fallbackUrl = `${this.getBaseApiUrl()}&action=get_series&category_id=${encodeURIComponent(firstCatId)}`;
-        const fallbackRes = await this.fetchJson<any>(fallbackUrl, 12000);
-        return Array.isArray(fallbackRes) ? fallbackRes : [];
+        const topCats = cats.slice(0, 5);
+        const promises = topCats.map((cat) =>
+          this.fetchJson<any>(`${this.getBaseApiUrl()}&action=get_series&category_id=${encodeURIComponent(cat.category_id)}`, 12000)
+            .catch(() => [])
+        );
+        const results = await Promise.all(promises);
+        const merged: SeriesItem[] = [];
+        const seenIds = new Set<number>();
+        for (const list of results) {
+          if (Array.isArray(list)) {
+            for (const item of list) {
+              if (item && item.series_id && !seenIds.has(item.series_id)) {
+                seenIds.add(item.series_id);
+                merged.push(item);
+              }
+            }
+          }
+        }
+        if (merged.length > 0) {
+          return merged;
+        }
       }
     } catch (fallbackErr) {
-      console.warn('Erro no fallback da primeira categoria de séries:', fallbackErr);
+      console.warn('Erro no fallback de categorias de séries:', fallbackErr);
     }
 
     return [];

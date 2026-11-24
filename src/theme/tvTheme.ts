@@ -1,63 +1,81 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 
 /**
  * Axi Player TV - Sistema de Design e Estilo Unificado Oficial
- * Cores do Sistema: Axi Neon Cyan (#00E5FF), Axi Neon Purple (#A855F7), Dark OLED (#070A12)
+ * Novo padrão de cores:
+ * - Fundos: Preto Puro OLED (#000000, #0D0D0D, #121212)
+ * - Botão Assistir / Ações Primárias: Branco (#FFFFFF) com texto/ícone preto (#000000)
+ * - Seleção e Foco D-Pad: Cinza Claro (#E0E0E0) com texto preto (#000000)
+ * - Botões Secundários: Cinza Escuro (#1C1C1E), focando em Cinza Claro (#E0E0E0)
  */
 
 export const tvColors = {
-  // Backgrounds (Dark OLED)
-  background: '#070A12',
-  surface: '#0E1322',
-  surfaceLight: '#151C30',
-  surfaceHighlight: '#1E2845',
-  card: '#101628',
-  cardHover: '#182038',
-  overlayDark: 'rgba(7, 10, 18, 0.96)',
-  overlayBackdrop: 'rgba(7, 10, 18, 0.85)',
+  // Backgrounds (Preto Puro OLED)
+  background: '#000000',
+  surface: '#0D0D0D',
+  surfaceLight: '#181818',
+  surfaceHighlight: '#262626',
+  card: '#121212',
+  cardHover: '#202020',
+  overlayDark: 'rgba(0, 0, 0, 0.95)',
+  overlayBackdrop: 'rgba(0, 0, 0, 0.85)',
 
-  // Marca Axi Neon - Cores Primárias do Sistema
-  primary: '#00E5FF',       // Axi Neon Cyan (Ação Principal, Foco, Botões Primários)
-  secondary: '#A855F7',     // Axi Neon Purple (Badges de Destaque, Acentos Secundários)
+  // Botões de Ação Primária ("Assistir", "Continuar", "Sintonizar")
+  buttonPrimary: '#FFFFFF',
+  buttonPrimaryText: '#000000',
+  buttonPrimaryBorder: '#FFFFFF',
+
+  // Seleção e Foco do Sistema (Cinza Claro / Alto Contraste)
+  focusGray: '#E0E0E0',
+  focusGrayLight: '#EEEEEE',
+  focusGrayDark: '#2C2C2C',
+  focusRing: '#FFFFFF',
+  focusBackground: '#E0E0E0',
+  focusSurface: '#1F1F1F',
+
+  // Estado Selecionado (Categorias ativas, abas ativas, canal sintonizado)
+  selectionBg: '#FFFFFF',
+  selectionText: '#000000',
+  selectionBorder: '#FFFFFF',
+
+  // Ações Secundárias ("Detalhes", "Minha lista", "Assistir depois", "Salvar e Sair")
+  buttonSecondary: '#1C1C1E',
+  buttonSecondaryBorder: 'rgba(255, 255, 255, 0.15)',
+  buttonSecondaryText: '#FFFFFF',
+  buttonSecondaryFocused: '#E0E0E0',
+  buttonSecondaryFocusedText: '#000000',
+
+  // Cores de compatibilidade
+  primary: '#FFFFFF',
+  secondary: '#E0E0E0',
   neonCyan: '#00E5FF',
   neonPurple: '#A855F7',
   neonMagenta: '#D946EF',
 
-  // Foco & Seleção do Sistema Axi (Neon Cyan)
-  focusRing: '#00E5FF',
-  focusRingSecondary: '#A855F7',
-  focusBackground: 'rgba(0, 229, 255, 0.20)',
-  focusSurface: '#1E2845',
-
-  // Ações Primárias do Sistema ("Assistir", "Guia", "Temporadas", "Padrão")
-  buttonPrimary: '#00E5FF',
-  buttonPrimaryText: '#070A12',
-  buttonSecondary: '#151C30',
-  buttonSecondaryBorder: '#1E2845',
-
   // Hierarquia de Texto
   text: '#FFFFFF',
   textPrimary: '#FFFFFF',
-  textSecondary: '#CBD5E1',
-  textMuted: '#94A3B8',
-  textSubtle: '#64748B',
-  textInverse: '#070A12',
+  textSecondary: '#A0A0A5',
+  textMuted: '#707075',
+  textSubtle: '#4A4A50',
+  textInverse: '#000000',
 
   // Bordas e Divisores
-  border: '#1E2845',
+  border: '#242424',
   borderLight: 'rgba(255, 255, 255, 0.15)',
-  borderHighlight: '#00E5FF',
+  borderHighlight: '#FFFFFF',
 
   // Badges & Status do Sistema
-  badgeDestaque: '#A855F7', // Neon Purple oficial da marca
+  badgeDestaque: '#FFFFFF',
+  badgeDestaqueText: '#000000',
   badgeLive: '#FF1744',
-  badge4KBackground: 'rgba(255, 255, 255, 0.15)',
-  badge4KBorder: 'rgba(255, 255, 255, 0.25)',
-  ratingStar: '#FFD700', // Apenas para estrela de avaliação
+  badge4KBackground: 'rgba(255, 255, 255, 0.12)',
+  badge4KBorder: 'rgba(255, 255, 255, 0.22)',
+  ratingStar: '#FFD700',
   success: '#00E676',
   warning: '#FFB300',
   error: '#FF3B30',
-  info: '#00E5FF',
+  info: '#FFFFFF',
 };
 
 export const tvTypography = {
@@ -124,7 +142,7 @@ export const tvRadius = {
  * Estilos oficiais unificados para todos os botões e componentes do sistema.
  */
 export const tvStyles = StyleSheet.create({
-  // Container de Tela Dark OLED
+  // Container de Tela Dark Black OLED
   screenContainer: {
     flex: 1,
     backgroundColor: tvColors.background,
@@ -137,96 +155,153 @@ export const tvStyles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 16,
     paddingBottom: 12,
-    backgroundColor: tvColors.overlayDark,
+    backgroundColor: tvColors.background,
     zIndex: 20,
     gap: 14,
     borderBottomWidth: 1,
     borderBottomColor: tvColors.border,
   },
 
-  // Botão Primário "Assistir" / "Continuar" nas telas de Filmes e Séries (Azulado Oficial: #00E5FF)
+  // =========================================================================
+  // BOTÕES PRIMÁRIOS ("Assistir", "Continuar", "Assistir Agora")
+  // Não focado: BRANCO (#FFFFFF) com texto e ícone PRETO (#000000)
+  // Focado / Selecionado: CINZA CLARO (#E0E0E0) com texto PRETO (#000000)
+  // =========================================================================
   watchButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: tvColors.primary, // #00E5FF (Azulado / Cyan Oficial da Axi)
+    backgroundColor: tvColors.buttonPrimary, // #FFFFFF (Branco)
     paddingHorizontal: 22,
     paddingVertical: 10,
     borderRadius: tvRadius.md,
     borderWidth: 2,
-    borderColor: tvColors.primary,
+    borderColor: tvColors.buttonPrimaryBorder,
   },
   watchButtonFocused: {
-    borderColor: '#FFFFFF', // Borda branca em foco para alto contraste
-    backgroundColor: tvColors.primary,
-    transform: [{ scale: 1.08 }],
+    backgroundColor: tvColors.focusGray, // #E0E0E0 (Cinza Claro Selecionado)
+    borderColor: '#FFFFFF',
+    transform: [{ scale: Platform.isTV ? 1.06 : 1.03 }],
     elevation: 14,
-    shadowColor: tvColors.primary,
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.9,
-    shadowRadius: 12,
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
   },
   watchButtonText: {
-    color: '#070A12', // Escuro para contraste sobre o fundo azulado
+    color: tvColors.buttonPrimaryText, // #000000 (Preto de alto contraste)
     fontWeight: '900',
     fontSize: 14,
     marginLeft: 6,
   },
 
-  // Botão Específico "Continuar Assistindo" do Modal de Confirmação de Saída do Player (Branco Sólido)
+  // Botão Dialog "Continuar Assistindo" (Branco Sólido -> Cinza Claro no foco)
   dialogBtnContinueWhite: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#FFFFFF',
+    borderWidth: 2,
     borderColor: '#FFFFFF',
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+    borderRadius: tvRadius.md,
   },
   dialogBtnContinueWhiteFocused: {
-    borderColor: tvColors.primary,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray, // #E0E0E0 (Cinza Claro Selecionado)
+    borderColor: '#FFFFFF',
     transform: [{ scale: 1.06 }],
   },
   dialogBtnContinueWhiteText: {
     color: '#000000',
     fontWeight: '900',
+    fontSize: 14,
   },
 
-  // Botão Secundário de Ação (Minha lista, Assistir depois, Favoritar)
+  // =========================================================================
+  // BOTÕES SECUNDÁRIOS ("Detalhes", "Minha lista", "Assistir depois", "Salvar e Sair")
+  // Não focado: Cinza escuro (#1C1C1E) com texto BRANCO (#FFFFFF)
+  // Focado: Cinza claro (#E0E0E0) com texto PRETO (#000000)
+  // =========================================================================
   actionIconBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: tvColors.surfaceLight,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    backgroundColor: tvColors.buttonSecondary,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderRadius: tvRadius.md,
     borderWidth: 1.5,
-    borderColor: tvColors.border,
+    borderColor: tvColors.buttonSecondaryBorder,
   },
   actionIconBtnFocused: {
-    borderColor: tvColors.primary,
-    backgroundColor: tvColors.focusBackground,
+    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray, // #E0E0E0
     transform: [{ scale: 1.06 }],
   },
   actionBtnText: {
-    color: tvColors.textPrimary,
+    color: tvColors.buttonSecondaryText,
     fontWeight: '700',
     fontSize: 13,
     marginLeft: 6,
+  },
+  actionBtnTextFocused: {
+    color: '#000000',
+    fontWeight: '900',
   },
 
   // Botão de Trailer
   trailerButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(21, 28, 48, 0.85)',
+    backgroundColor: '#1C1C1E',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: tvRadius.md,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 0, 0, 0.4)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   trailerButtonText: {
     color: tvColors.textPrimary,
     fontWeight: '700',
     fontSize: 13,
     marginLeft: 6,
+  },
+
+  // =========================================================================
+  // PILLS E ABAS (Categorias, Ordenação, Abas de Modais)
+  // Ativo/Selecionado: BRANCO (#FFFFFF) com texto PRETO (#000000)
+  // Focado pelo D-Pad: CINZA CLARO (#E0E0E0) com texto PRETO (#000000)
+  // Inativo: Fundo escuro (#181818) com borda discreta (#262626)
+  // =========================================================================
+  pillBase: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#181818',
+    borderColor: '#262626',
+    marginRight: 8,
+  },
+  pillSelected: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  pillFocused: {
+    backgroundColor: tvColors.focusGray, // #E0E0E0
+    borderColor: '#FFFFFF',
+    transform: [{ scale: Platform.isTV ? 1.06 : 1.03 }],
+    elevation: 10,
+  },
+  pillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#CBD5E1',
+  },
+  pillTextActive: {
+    color: '#000000',
+    fontWeight: '900',
   },
 
   // Badge 4K UHD
@@ -244,25 +319,25 @@ export const tvStyles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // Badge DESTAQUE (Axi Purple)
+  // Badge DESTAQUE (Branco com Texto Preto - Padrão Alto Contraste Oficial)
   badgeDestaque: {
     position: 'absolute',
     top: 8,
     left: 8,
-    backgroundColor: tvColors.secondary, // #A855F7
-    paddingHorizontal: 7,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: tvRadius.xs,
     zIndex: 10,
   },
   badgeDestaqueText: {
-    color: tvColors.textPrimary,
+    color: '#000000',
     fontWeight: '900',
     fontSize: 9,
     letterSpacing: 0.5,
   },
 
-  // Rating Box (⭐ 8.2 | 2025)
+  // Rating Box
   ratingBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -270,7 +345,7 @@ export const tvStyles = StyleSheet.create({
     gap: 6,
   },
   ratingNumber: {
-    color: tvColors.primary,
+    color: '#FFD700',
     fontWeight: '900',
     fontSize: 15,
   },
@@ -286,12 +361,12 @@ export const tvStyles = StyleSheet.create({
 
   // Tag / Chip de Gênero
   genreChip: {
-    backgroundColor: 'rgba(21, 28, 48, 0.75)',
+    backgroundColor: '#181818',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: tvRadius.sm,
     borderWidth: 1,
-    borderColor: tvColors.border,
+    borderColor: '#262626',
   },
   genreChipText: {
     color: '#E0E7FF',

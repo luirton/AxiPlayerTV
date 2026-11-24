@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { TVHeader } from '../../src/components/tv/TVHeader';
 import { FocusableCard } from '../../src/components/tv/FocusableCard';
-import { FocusablePill } from '../../src/components/tv/FocusablePill';
 import { TVCategoryBrandCard } from '../../src/components/tv/TVCategoryBrandCard';
 import { TVMovieDetailsModal } from '../../src/components/tv/TVMovieDetailsModal';
 import { xtreamClient } from '../../src/services/xtreamClient';
@@ -225,7 +224,7 @@ export default function TVHomeScreen() {
               />
             ) : null}
             <LinearGradient
-              colors={['rgba(7, 10, 18, 0.88)', 'rgba(7, 10, 18, 0.98)', '#070A12']}
+              colors={['rgba(0, 0, 0, 0.85)', 'rgba(0, 0, 0, 0.95)', '#000000']}
               style={StyleSheet.absoluteFill}
             />
 
@@ -279,7 +278,7 @@ export default function TVHomeScreen() {
                       isHeroWatchFocused && styles.heroWatchBtnFocused,
                     ]}
                   >
-                    <Ionicons name="play" size={20} color="#070A12" />
+                    <Ionicons name="play" size={20} color="#000000" />
                     <Text style={styles.heroWatchBtnText}>ASSISTIR AGORA</Text>
                   </Pressable>
 
@@ -293,8 +292,19 @@ export default function TVHomeScreen() {
                       isHeroDetailsFocused && styles.heroDetailsBtnFocused,
                     ]}
                   >
-                    <Ionicons name="information-circle-outline" size={20} color="#FFFFFF" />
-                    <Text style={styles.heroDetailsBtnText}>Detalhes</Text>
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={20}
+                      color={isHeroDetailsFocused ? '#000000' : '#FFFFFF'}
+                    />
+                    <Text
+                      style={[
+                        styles.heroDetailsBtnText,
+                        isHeroDetailsFocused && { color: '#000000', fontWeight: '900' },
+                      ]}
+                    >
+                      Detalhes
+                    </Text>
                   </Pressable>
                 </View>
               </View>
@@ -396,23 +406,25 @@ export default function TVHomeScreen() {
                       width={140}
                       aspectRatio={2 / 3}
                       onPress={() => {
-                        // Continua assistindo direto do ponto salvo usando o link que deu certo
-                        router.push({
-                          pathname: '/player/[id]',
-                          params: {
-                            id: String(item.id),
-                            type: item.type,
+                        if (item.type === 'movie') {
+                          handleMoviePress({
+                            stream_id: Number(item.id),
                             name: item.title,
-                            container: item.extension || 'mp4',
-                            icon: item.poster || '',
-                            streamUrl: item.streamUrl || '',
-                            startPosition: String(item.positionSec || 0),
-                            seriesId: item.seriesId ? String(item.seriesId) : undefined,
-                            seriesTitle: item.seriesTitle || undefined,
-                            seasonNum: item.seasonNum ? String(item.seasonNum) : undefined,
-                            episodeNum: item.episodeNum ? String(item.episodeNum) : undefined,
-                          },
-                        });
+                            stream_icon: item.poster || '',
+                            category_id: (item as any).category_id || '',
+                            container_extension: item.extension || 'mp4',
+                          } as any);
+                        } else if (item.type === 'series') {
+                          router.push({
+                            pathname: '/(tv)/series',
+                            params: {
+                              seriesId: String(item.seriesId || item.id),
+                              seriesTitle: item.seriesTitle || item.title,
+                            },
+                          });
+                        } else {
+                          handleOpenPlayer(item.id, item.type, item.title);
+                        }
                       }}
                     />
                     {progressPct > 0 && (
@@ -450,6 +462,14 @@ export default function TVHomeScreen() {
                         category_id: item.category_id || '',
                         container_extension: item.extension || 'mp4',
                       } as any);
+                    } else if (item.type === 'series') {
+                      router.push({
+                        pathname: '/(tv)/series',
+                        params: {
+                          seriesId: String(item.id),
+                          seriesTitle: item.title,
+                        },
+                      });
                     } else {
                       handleOpenPlayer(item.id, item.type, item.title);
                     }
@@ -497,7 +517,10 @@ export default function TVHomeScreen() {
                   onPress={() => {
                     router.push({
                       pathname: '/(tv)/series',
-                      params: { search: s.name },
+                      params: {
+                        seriesId: String(s.series_id),
+                        seriesTitle: s.name,
+                      },
                     });
                   }}
                 />
@@ -543,11 +566,11 @@ export default function TVHomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -570,9 +593,9 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     borderRadius: 14,
     overflow: 'hidden',
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#242424',
   },
   heroInnerRow: {
     flexDirection: 'row',
@@ -585,7 +608,7 @@ const styles = StyleSheet.create({
     height: 220,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#151C30',
+    backgroundColor: '#181818',
     borderWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.15)',
     marginRight: 22,
@@ -601,18 +624,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   heroPosterBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: colors.secondary, // #A855F7 (Cores do sistema)
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    ...tvStyles.badgeDestaque,
   },
   heroPosterBadgeText: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-    fontSize: 9,
+    ...tvStyles.badgeDestaqueText,
   },
   heroContentCol: {
     flex: 1,
@@ -683,16 +698,16 @@ const styles = StyleSheet.create({
   heroDetailsBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(21, 28, 48, 0.85)',
+    backgroundColor: '#1C1C1E',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   heroDetailsBtnFocused: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.20)',
+    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray,
     transform: [{ scale: 1.06 }],
   },
   heroDetailsBtnText: {

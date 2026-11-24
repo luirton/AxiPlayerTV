@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -26,12 +26,10 @@ export default function TVLiveScreen() {
   const [channels, setChannels] = useState<LiveChannel[]>([]);
   const [activeChannel, setActiveChannel] = useState<LiveChannel | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
-  const [favoriteChannels, setFavoriteChannels] = useState<LiveChannel[]>([]);
 
   // Stream & Video Player State
   const [streamUrl, setStreamUrl] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
-  const [isPlayerBuffering, setIsPlayerBuffering] = useState(false);
 
   // OSD & Remote Navigation State
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -56,10 +54,45 @@ export default function TVLiveScreen() {
   }, [channels]);
 
   // Initialize expo-video player
-  const player = useVideoPlayer(streamUrl, (p) => {
+  const player = useVideoPlayer(streamUrl || null, (p) => {
     p.loop = false;
-    p.play();
   });
+
+  // Efeito dedicado para garantir reprodução automática assim que streamUrl e player estiverem disponíveis
+  useEffect(() => {
+    if (!player || !streamUrl) return;
+
+    let isSubscribed = true;
+    try {
+      player.replace(streamUrl);
+      player.play();
+      setIsPlaying(true);
+    } catch (e) {
+      console.warn('Erro ao carregar stream no player:', e);
+    }
+
+    const sub = player.addListener('statusChange', ({ status, error }: any) => {
+      if (!isSubscribed) return;
+      if (status === 'readyToPlay') {
+        try {
+          player.play();
+          setIsPlaying(true);
+        } catch (err) {}
+      } else if (status === 'error') {
+        console.warn('Falha no stream do canal ao vivo, acionando fallback de formato:', error);
+        setStreamUrl((prev) => {
+          if (prev.endsWith('.m3u8')) return prev.replace('.m3u8', '.ts');
+          if (prev.endsWith('.ts')) return prev.replace('.ts', '.m3u8');
+          return prev;
+        });
+      }
+    });
+
+    return () => {
+      isSubscribed = false;
+      sub?.remove?.();
+    };
+  }, [player, streamUrl]);
 
   // Load Categories, Favorites and Last Watched Channel on mount
   useEffect(() => {
@@ -78,12 +111,8 @@ export default function TVLiveScreen() {
       xtreamClient.setCredentials(profile.serverUrl, profile.username, profile.password);
 
       // Load favorites from storage
-      const [favIds, favChans] = await Promise.all([
-        storage.getFavorites(),
-        storage.getFavoriteChannels(),
-      ]);
+      const favIds = await storage.getFavorites();
       setFavoriteIds(favIds);
-      setFavoriteChannels(favChans);
 
       // Fetch live categories from Xtream API
       const cats = await xtreamClient.getLiveCategories();
@@ -127,6 +156,14 @@ export default function TVLiveScreen() {
       console.error('Failed to initialize Live TV:', err);
     } finally {
       setIsLoading(false);
+      setTimeout(() => {
+        if (player) {
+          try {
+            player.play();
+            setIsPlaying(true);
+          } catch (e) {}
+        }
+      }, 350);
     }
   };
 
@@ -221,8 +258,12 @@ export default function TVLiveScreen() {
       activeChannelRef.current = channel;
       setActiveChannel(channel);
 
+      // Obter formato preferido ou default m3u8
+      const settings = await storage.getSettings().catch(() => null);
+      const ext = settings?.streamFormat === 'ts' ? 'ts' : 'm3u8';
+
       // Generate video stream URL
-      const url = xtreamClient.getLiveStreamUrl(channel.stream_id, 'm3u8');
+      const url = xtreamClient.getLiveStreamUrl(channel.stream_id, ext);
       setStreamUrl(url);
 
       if (player) {
@@ -299,12 +340,11 @@ export default function TVLiveScreen() {
 
   // Toggle Favorite Status
   const handleToggleFavorite = async (channel: LiveChannel) => {
-    const isNowFav = await storage.toggleFavoriteChannel(channel);
+    await storage.toggleFavoriteChannel(channel);
     const updatedFavIds = await storage.getFavorites();
     setFavoriteIds(updatedFavIds);
 
     const updatedFavList = await storage.getFavoriteChannels();
-    setFavoriteChannels(updatedFavList);
 
     // If currently viewing favorites and channel was removed, update list
     if (selectedCategory?.category_id === 'favorites') {
@@ -384,18 +424,9 @@ export default function TVLiveScreen() {
     }
   }, [isDrawerOpen, isOverlayOpen, showExitDialog]);
 
-  if (isLoading) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>Conectando ao Guia de TV ao Vivo...</Text>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
-      {/* 1. Camada de Vídeo Contínuo em Tela Cheia (16:9 Landscape) */}
+      {/* 1. Camada de Vídeo Contínuo em Tela Cheia (16:9 Landscape) - Sempre montada */}
       <View style={StyleSheet.absoluteFill}>
         {streamUrl ? (
           <VideoView
@@ -405,15 +436,20 @@ export default function TVLiveScreen() {
             nativeControls={false}
           />
         ) : (
-          <View style={styles.blackBackground}>
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={styles.loadingText}>Sintonizando canal...</Text>
-          </View>
+          <View style={styles.blackBackground} />
         )}
       </View>
 
+      {/* Overlay de carregamento inicial (sem desmontar a camada do player) */}
+      {isLoading && (
+        <View style={[StyleSheet.absoluteFill, styles.centerContainer, { backgroundColor: '#000000', zIndex: 99 }]}>
+          <ActivityIndicator size="large" color="#FFFFFF" />
+          <Text style={styles.loadingText}>Sintonizando canal ao vivo...</Text>
+        </View>
+      )}
+
       {/* 2. Toque ou Tecla OK em Tela Cheia abre o Overlay do Player com controles */}
-      {!isOverlayOpen && !isDrawerOpen && !showExitDialog && (
+      {!isLoading && !isOverlayOpen && !isDrawerOpen && !showExitDialog && (
         <Pressable
           ref={centerFocusRef}
           focusable={true}
@@ -567,10 +603,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   loadingText: {
-    color: '#8E8E93',
+    color: '#FFFFFF',
     marginTop: 14,
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '700',
+  },
+  bufferingOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 20,
   },
   blackBackground: {
     flex: 1,

@@ -9,13 +9,13 @@
     "userInterfaceStyle": "dark",
     "splash": {
       "image": "./assets/splash-icon.png",
-      "backgroundColor": "#070A12",
+      "backgroundColor": "#000000",
       "resizeMode": "contain"
     },
     "android": {
       "package": "com.axiplayertv.app",
       "adaptiveIcon": {
-        "backgroundColor": "#050505",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/icon.png"
       },
       "permissions": [
@@ -34,7 +34,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#070A12",
+          "backgroundColor": "#000000",
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain"

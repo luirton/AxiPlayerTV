@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   Pressable,
   Text,
@@ -10,7 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { tvColors } from '../../theme/tvTheme';
 
 interface FocusablePillProps {
   label: string;
@@ -52,37 +52,36 @@ export const FocusablePill: React.FC<FocusablePillProps> = ({
     setIsFocused(false);
   };
 
-  // Cores de fundo e texto seguindo o padrão de foco e seleção Axi TV
+  // Cores de fundo e texto seguindo o padrão unificado:
+  // Focado pelo D-Pad: Cinza Claro (#E0E0E0) com texto/ícone Preto (#000000)
+  // Selecionado: Branco (#FFFFFF) com texto/ícone Preto (#000000)
+  // Inativo: Fundo escuro (#181818) com borda discreta
   const getBackgroundColor = () => {
     if (isFocused) {
-      return colors.primary; // #00E5FF sólido quando focado pelo D-Pad
+      return tvColors.focusGray; // #E0E0E0
     }
     if (isSelected) {
       if (activeColor) return activeColor;
-      return 'rgba(0, 229, 255, 0.16)'; // Fundo sutil para o item selecionado
+      return '#FFFFFF';
     }
-    return '#151C30';
+    return '#181818';
   };
 
   const getBorderColor = () => {
-    if (isFocused) {
-      return '#FFFFFF'; // Borda branca sólida 2.5px de alto contraste no foco
+    if (isFocused || isSelected) {
+      return '#FFFFFF';
     }
-    if (isSelected) {
-      return colors.primary; // Borda cyan marcando a seleção
-    }
-    return '#1E2845';
+    return '#262626';
   };
 
   const getTextColor = () => {
-    if (isFocused) {
-      return '#070A12'; // Preto de alto contraste sobre o fundo Neon Cyan focado
-    }
-    if (isSelected) {
-      return colors.primary; // Texto Cyan no item selecionado
+    if (isFocused || isSelected) {
+      return '#000000';
     }
     return '#CBD5E1';
   };
+
+  const currentTextColor = getTextColor();
 
   return (
     <Pressable
@@ -108,14 +107,14 @@ export const FocusablePill: React.FC<FocusablePillProps> = ({
           <Ionicons
             name={icon}
             size={14}
-            color={iconColor || (isFocused ? '#070A12' : isSelected ? colors.primary : '#8E8E93')}
+            color={iconColor || currentTextColor}
             style={styles.icon}
           />
         )}
         <Text
           style={[
             styles.label,
-            { color: getTextColor() },
+            { color: currentTextColor },
             (isSelected || isFocused) && styles.labelActive,
             textStyle,
           ]}
@@ -127,14 +126,13 @@ export const FocusablePill: React.FC<FocusablePillProps> = ({
           <View
             style={[
               styles.badge,
-              isFocused && styles.badgeFocused,
-              isSelected && styles.badgeSelected,
+              (isFocused || isSelected) && styles.badgeActive,
             ]}
           >
             <Text
               style={[
                 styles.badgeText,
-                (isFocused || isSelected) && { color: colors.primary },
+                (isFocused || isSelected) && styles.badgeTextActive,
               ]}
             >
               {badge}
@@ -151,7 +149,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 20,
-    borderWidth: 2,
+    borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 8,
@@ -162,17 +160,17 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   pillFocused: {
-    borderWidth: 2.5,
-    transform: [{ scale: Platform.isTV ? 1.08 : 1.05 }],
-    elevation: 12,
-    shadowColor: colors.primary,
+    borderWidth: 2,
+    transform: [{ scale: Platform.isTV ? 1.06 : 1.03 }],
+    elevation: 10,
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.9,
-    shadowRadius: 10,
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
     zIndex: 10,
   },
   pillSelected: {
-    borderWidth: 2,
+    borderWidth: 1.5,
   },
   contentRow: {
     flexDirection: 'row',
@@ -183,7 +181,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.3,
   },
   labelActive: {
@@ -196,15 +194,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
   },
-  badgeFocused: {
-    backgroundColor: '#070A12',
-  },
-  badgeSelected: {
-    backgroundColor: '#070A12',
+  badgeActive: {
+    backgroundColor: '#000000',
   },
   badgeText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
+  },
+  badgeTextActive: {
+    color: '#FFFFFF',
   },
 });

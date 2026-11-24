@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { FocusablePill } from './FocusablePill';
 import { TVBackButton } from './TVBackButton';
 import { colors } from '../../theme/colors';
-import { tvColors, tvStyles } from '../../theme/tvTheme';
+import { tvStyles } from '../../theme/tvTheme';
 import { VodStream, Category } from '../../types/iptv';
 import { xtreamClient } from '../../services/xtreamClient';
 import { storage } from '../../services/storage';
@@ -358,7 +358,7 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
 
               {/* Action Buttons Row (Imagem 4) */}
               <View style={styles.actionsRow}>
-                {/* Assistir (Bright Yellow) */}
+                {/* Assistir */}
                 <Pressable
                   focusable={true}
                   hasTVPreferredFocus={true}
@@ -377,7 +377,7 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
                     focusedBtn === 'play' && styles.watchButtonFocused,
                   ]}
                 >
-                  <Ionicons name="play" size={20} color="#070A12" />
+                  <Ionicons name="play" size={20} color="#000000" />
                   <Text style={styles.watchButtonText}>
                     {hasProgress ? 'Continuar Assistindo' : 'Assistir'}
                   </Text>
@@ -397,9 +397,9 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
                   <Ionicons
                     name={isInMyList ? 'checkmark' : 'add'}
                     size={20}
-                    color={isInMyList ? colors.primary : '#FFFFFF'}
+                    color={focusedBtn === 'list' ? '#000000' : '#FFFFFF'}
                   />
-                  <Text style={[styles.actionBtnText, isInMyList && { color: colors.primary }]}>
+                  <Text style={[styles.actionBtnText, focusedBtn === 'list' && styles.actionBtnTextFocused]}>
                     {isInMyList ? 'Na lista' : 'Minha lista'}
                   </Text>
                 </Pressable>
@@ -418,9 +418,9 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
                   <Ionicons
                     name={isInWatchLater ? 'time' : 'time-outline'}
                     size={20}
-                    color={isInWatchLater ? colors.primary : '#FFFFFF'}
+                    color={focusedBtn === 'later' ? '#000000' : '#FFFFFF'}
                   />
-                  <Text style={[styles.actionBtnText, isInWatchLater && { color: colors.primary }]}>
+                  <Text style={[styles.actionBtnText, focusedBtn === 'later' && styles.actionBtnTextFocused]}>
                     {isInWatchLater ? 'Salvo' : 'Assistir depois'}
                   </Text>
                 </Pressable>
@@ -439,12 +439,12 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
                   <Ionicons
                     name={isFav ? 'star' : 'star-outline'}
                     size={20}
-                    color={isFav ? '#FFD700' : '#FFFFFF'}
+                    color={focusedBtn === 'fav' ? '#000000' : (isFav ? '#FFD700' : '#FFFFFF')}
                   />
                   <Text
                     style={[
                       styles.actionBtnText,
-                      isFav && { color: '#FFD700' },
+                      focusedBtn === 'fav' ? styles.actionBtnTextFocused : (isFav && { color: '#FFD700' }),
                     ]}
                   >
                     Favoritar
@@ -593,7 +593,7 @@ function VersionCardItem({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   topHeader: {
     paddingTop: 18,
@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
     height: 220,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#151C30',
+    backgroundColor: '#181818',
     borderWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.15)',
     marginRight: 24,
@@ -636,19 +636,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   destaqueBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: colors.secondary, // #A855F7 (Cores do sistema)
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
+    ...tvStyles.badgeDestaque,
   },
   destaqueBadgeText: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-    fontSize: 9,
-    letterSpacing: 0.5,
+    ...tvStyles.badgeDestaqueText,
   },
 
   heroInfoCol: {
@@ -738,24 +729,16 @@ const styles = StyleSheet.create({
     ...tvStyles.watchButtonText,
   },
   actionIconBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
+    ...tvStyles.actionIconBtn,
   },
   actionIconBtnFocused: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.20)',
-    transform: [{ scale: 1.06 }],
+    ...tvStyles.actionIconBtnFocused,
   },
   actionBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
-    marginLeft: 6,
+    ...tvStyles.actionBtnText,
+  },
+  actionBtnTextFocused: {
+    ...tvStyles.actionBtnTextFocused,
   },
   trailerButton: {
     flexDirection: 'row',

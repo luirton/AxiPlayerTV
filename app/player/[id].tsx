@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   Pressable,
   ActivityIndicator,
   BackHandler,
-  Platform,
   Modal,
   ScrollView,
   PanResponder,
@@ -18,6 +17,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { xtreamClient } from '../../src/services/xtreamClient';
 import { storage, WatchProgressItem } from '../../src/services/storage';
 import { colors } from '../../src/theme/colors';
+import { tvColors } from '../../src/theme/tvTheme';
+import { TVBackButton } from '../../src/components/tv/TVBackButton';
 import { findAlternativeMovieVersions, AlternativeMovieVersion } from '../../src/services/iptvVersions';
 
 export default function TVPlayerScreen() {
@@ -83,9 +84,9 @@ export default function TVPlayerScreen() {
   const [showInfoModal, setShowInfoModal] = useState<boolean>(false);
 
   // Tracks State
-  const [availableAudios, setAvailableAudios] = useState<any[]>([]);
+  const [availableAudios] = useState<any[]>([]);
   const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
-  const [availableSubtitles, setAvailableSubtitles] = useState<any[]>([]);
+  const [availableSubtitles] = useState<any[]>([]);
   const [selectedSubtitleId, setSelectedSubtitleId] = useState<string | null>(null);
 
   // ID atual em reprodução (pode mudar se o usuário alternar para versão alternativa)
@@ -100,8 +101,7 @@ export default function TVPlayerScreen() {
 
   // Estados para Detecção de Erro e Sugestão de Versão Alternativa
   const [showErrorModal, setShowErrorModal] = useState<boolean>(false);
-  const [suggestedNextVersion, setSuggestedNextVersion] = useState<AlternativeMovieVersion | null>(null);
-  const [isSearchingNextVersion, setIsSearchingNextVersion] = useState<boolean>(false);
+  const [suggestedNextVersion] = useState<AlternativeMovieVersion | null>(null);
   const playbackFailureTriggeredRef = useRef<boolean>(false);
   const loadTimeoutRef = useRef<any>(null);
   const hideTimerRef = useRef<any>(null);
@@ -639,7 +639,7 @@ export default function TVPlayerScreen() {
     }
   };
 
-  const handleSeekPressOut = (direction: 'fwd' | 'rwd') => {
+  const handleSeekPressOut = (_direction?: 'fwd' | 'rwd') => {
     if (continuousSeekTimerRef.current) {
       clearTimeout(continuousSeekTimerRef.current);
       continuousSeekTimerRef.current = null;
@@ -825,8 +825,8 @@ export default function TVPlayerScreen() {
       {/* Buffering Indicator */}
       {isBuffering && (
         <View style={styles.bufferingOverlay} pointerEvents="none">
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.bufferingText}>Carregando transmissão...</Text>
+          <ActivityIndicator size="large" color="#FFFFFF" />
+          <Text style={styles.bufferingText}>Aguardando carregamento...</Text>
         </View>
       )}
 
@@ -864,11 +864,10 @@ export default function TVPlayerScreen() {
             colors={['rgba(5, 5, 10, 0.95)', 'rgba(5, 5, 10, 0.6)', 'transparent']}
             style={styles.topBar}
           >
-            {/* Botão Voltar (Esquerda) */}
-            <TVPlayerIconButton
-              icon="arrow-back"
-              size={24}
+            {/* Botão Voltar Padronizado (Esquerda) */}
+            <TVBackButton
               onPress={() => setShowExitConfirm(true)}
+              label="Voltar"
             />
 
             {/* Título Centralizado (Centro) */}
@@ -1067,7 +1066,7 @@ export default function TVPlayerScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.infoModalCard}>
             <View style={styles.trackModalHeader}>
-              <Ionicons name="information-circle" size={24} color={colors.primary} />
+              <Ionicons name="information-circle" size={24} color="#FFFFFF" />
               <Text style={styles.trackModalTitle}>Detalhes da Reprodução</Text>
             </View>
             <Text style={styles.infoTitle}>{name}</Text>
@@ -1083,10 +1082,10 @@ export default function TVPlayerScreen() {
 
             <FocusableDialogButton
               label="Fechar"
-              variant="secondary"
+              variant="primary"
               hasTVPreferredFocus={true}
               onPress={() => setShowInfoModal(false)}
-              style={{ width: '100%', marginTop: 8 }}
+              style={{ width: '100%', marginTop: 12 }}
             />
           </View>
         </View>
@@ -1101,7 +1100,7 @@ export default function TVPlayerScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.exitModalCard}>
-            <Ionicons name="play-circle-outline" size={44} color={colors.primary} />
+            <Ionicons name="play-circle-outline" size={48} color="#FFFFFF" />
             <Text style={styles.modalTitle}>Deseja sair da reprodução?</Text>
             {isVod && (
               <Text style={styles.modalSubtitle}>
@@ -1116,6 +1115,7 @@ export default function TVPlayerScreen() {
                 variant="continue"
                 hasTVPreferredFocus={true}
                 onPress={() => setShowExitConfirm(false)}
+                style={{ flex: 1 }}
               />
 
               {/* Salvar e Sair */}
@@ -1123,6 +1123,7 @@ export default function TVPlayerScreen() {
                 label="Salvar e Sair"
                 variant="secondary"
                 onPress={handleExitAndSave}
+                style={{ flex: 1 }}
               />
             </View>
           </View>
@@ -1150,14 +1151,7 @@ export default function TVPlayerScreen() {
                 : 'Conteúdo Indisponível'}
             </Text>
 
-            {isSearchingNextVersion ? (
-              <View style={styles.errorLoadingBox}>
-                <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={styles.errorModalSubtitle}>
-                  Verificando outras versões disponíveis deste título na sua lista...
-                </Text>
-              </View>
-            ) : suggestedNextVersion ? (
+            {suggestedNextVersion ? (
               <>
                 <Text style={styles.errorModalSubtitle}>
                   Esta versão de "{name}" não pôde ser reproduzida no momento. Encontramos outra versão na sua lista:
@@ -1183,12 +1177,14 @@ export default function TVPlayerScreen() {
                     icon="play"
                     hasTVPreferredFocus={true}
                     onPress={handleTryNextVersion}
+                    style={{ flex: 1 }}
                   />
 
                   <FocusableDialogButton
                     label="Voltar ao Catálogo"
                     variant="secondary"
                     onPress={() => router.back()}
+                    style={{ flex: 1 }}
                   />
                 </View>
               </>
@@ -1223,7 +1219,7 @@ export default function TVPlayerScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.trackModalCard}>
             <View style={styles.trackModalHeader}>
-              <Ionicons name="volume-high" size={20} color={colors.primary} />
+              <Ionicons name="volume-high" size={20} color="#FFFFFF" />
               <Text style={styles.trackModalTitle}>Trilhas de Áudio</Text>
             </View>
 
@@ -1249,11 +1245,15 @@ export default function TVPlayerScreen() {
                         focused && styles.trackItemFocused,
                       ]}
                     >
-                      <Text style={styles.trackItemText}>
-                        {audio.label || audio.language || `Faixa ${idx + 1}`}
-                      </Text>
-                      {isSelected && (
-                        <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+                      {({ focused }: any) => (
+                        <>
+                          <Text style={[styles.trackItemText, focused && styles.trackItemTextFocused]}>
+                            {audio.label || audio.language || `Faixa ${idx + 1}`}
+                          </Text>
+                          {isSelected && (
+                            <Ionicons name="checkmark-circle" size={18} color={focused ? '#000000' : '#FFFFFF'} />
+                          )}
+                        </>
                       )}
                     </Pressable>
                   );
@@ -1267,7 +1267,7 @@ export default function TVPlayerScreen() {
 
             <FocusableDialogButton
               label="Fechar"
-              variant="secondary"
+              variant="primary"
               hasTVPreferredFocus={true}
               onPress={() => setShowAudioModal(false)}
               style={{ width: '100%', marginTop: 12 }}
@@ -1286,7 +1286,7 @@ export default function TVPlayerScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.trackModalCard}>
             <View style={styles.trackModalHeader}>
-              <Ionicons name="chatbubble-ellipses" size={20} color={colors.primary} />
+              <Ionicons name="chatbubble-ellipses" size={20} color="#FFFFFF" />
               <Text style={styles.trackModalTitle}>Legendas</Text>
             </View>
 
@@ -1307,9 +1307,13 @@ export default function TVPlayerScreen() {
                   focused && styles.trackItemFocused,
                 ]}
               >
-                <Text style={styles.trackItemText}>Desativar Legendas</Text>
-                {selectedSubtitleId === null && (
-                  <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+                {({ focused }: any) => (
+                  <>
+                    <Text style={[styles.trackItemText, focused && styles.trackItemTextFocused]}>Desativar Legendas</Text>
+                    {selectedSubtitleId === null && (
+                      <Ionicons name="checkmark-circle" size={18} color={focused ? '#000000' : '#FFFFFF'} />
+                    )}
+                  </>
                 )}
               </Pressable>
 
@@ -1332,11 +1336,15 @@ export default function TVPlayerScreen() {
                       focused && styles.trackItemFocused,
                     ]}
                   >
-                    <Text style={styles.trackItemText}>
-                      {sub.label || sub.language || `Legenda ${idx + 1}`}
-                    </Text>
-                    {isSelected && (
-                      <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+                    {({ focused }: any) => (
+                      <>
+                        <Text style={[styles.trackItemText, focused && styles.trackItemTextFocused]}>
+                          {sub.label || sub.language || `Legenda ${idx + 1}`}
+                        </Text>
+                        {isSelected && (
+                          <Ionicons name="checkmark-circle" size={18} color={focused ? '#000000' : '#FFFFFF'} />
+                        )}
+                      </>
                     )}
                   </Pressable>
                 );
@@ -1345,7 +1353,7 @@ export default function TVPlayerScreen() {
 
             <FocusableDialogButton
               label="Fechar"
-              variant="secondary"
+              variant="primary"
               hasTVPreferredFocus={true}
               onPress={() => setShowSubtitleModal(false)}
               style={{ width: '100%', marginTop: 12 }}
@@ -1357,7 +1365,7 @@ export default function TVPlayerScreen() {
   );
 }
 
-// Botão Focável de Alto Contraste para Modais e Diálogos da TV (Continuar Assistindo, Salvar e Sair, etc.)
+// Botão Focável de Alto Contraste para Modais e Diálogos da TV (Continuar Assistindo, Salvar e Sair, Fechar, etc.)
 function FocusableDialogButton({
   label,
   icon,
@@ -1377,25 +1385,16 @@ function FocusableDialogButton({
 }) {
   const [isFocused, setIsFocused] = useState(false);
 
-  let bg = '#1E2845';
-  let border = '#2A365B';
-  let textColor = '#FFFFFF';
-
-  if (variant === 'continue') {
-    // Continuar Assistindo: Branco sólido com anel de foco Cyan e glow
-    bg = '#FFFFFF';
-    border = isFocused ? colors.primary : '#FFFFFF';
-    textColor = '#000000';
-  } else if (variant === 'primary') {
-    bg = isFocused ? '#FFFFFF' : colors.primary;
-    border = isFocused ? colors.primary : 'transparent';
-    textColor = isFocused ? '#000000' : '#070A12';
-  } else {
-    // secondary: Salvar e Sair / Voltar / Fechar
-    bg = isFocused ? colors.primary : '#1E2845';
-    border = isFocused ? '#FFFFFF' : '#2A365B';
-    textColor = isFocused ? '#070A12' : '#FFFFFF';
-  }
+  const isPrimary = variant === 'continue' || variant === 'primary';
+  const bg = isPrimary
+    ? (isFocused ? tvColors.focusGray : '#FFFFFF')
+    : (isFocused ? tvColors.focusGray : '#1C1C1E');
+  const border = isPrimary
+    ? '#FFFFFF'
+    : (isFocused ? '#FFFFFF' : 'rgba(255, 255, 255, 0.15)');
+  const textColor = isPrimary
+    ? '#000000'
+    : (isFocused ? '#000000' : '#FFFFFF');
 
   return (
     <Pressable
@@ -1428,7 +1427,10 @@ function FocusableDialogButton({
           styles.dialogBtnTextBase,
           {
             color: textColor,
-            fontWeight: isFocused ? '900' : '700',
+            fontWeight: '900',
+            fontSize: 14,
+            textAlign: 'center',
+            includeFontPadding: false,
           },
         ]}
       >
@@ -1463,7 +1465,7 @@ function TVPlayerIconButton({
         isFocused && styles.iconButtonFocused,
       ]}
     >
-      <Ionicons name={icon} size={size} color={isFocused ? colors.primary : iconColor} />
+      <Ionicons name={icon} size={size} color={isFocused ? '#000000' : iconColor} />
     </Pressable>
   );
 }
@@ -1590,19 +1592,24 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#1C1C1E',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   iconButtonFocused: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.20)',
+    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray,
     transform: [{ scale: 1.15 }],
+    elevation: 10,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
 
   /* 4. Center Controls (Imagem 9: -10s, Play/Pause, +10s) */
@@ -1628,30 +1635,31 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.4)',
   },
   mainPlayPauseBtnFocused: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.25)',
+    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray,
     transform: [{ scale: 1.15 }],
     elevation: 12,
-    shadowColor: colors.primary,
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.9,
+    shadowOpacity: 0.5,
     shadowRadius: 10,
   },
   seekCircleBtn: {
     width: 58,
     height: 58,
     borderRadius: 29,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#1C1C1E',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   seekCircleBtnFocused: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.20)',
+    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray,
     transform: [{ scale: 1.15 }],
+    elevation: 8,
   },
   seekCircleBadgeText: {
     position: 'absolute',
@@ -1763,12 +1771,12 @@ const styles = StyleSheet.create({
   },
   exitModalCard: {
     width: 460,
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderRadius: 16,
     padding: 26,
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#242424',
   },
   modalTitle: {
     color: '#FFFFFF',
@@ -1791,20 +1799,20 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   dialogBtn: {
-    flex: 1,
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
+    minHeight: 46,
   },
   dialogBtnAnyFocused: {
-    transform: [{ scale: 1.08 }],
-    elevation: 14,
-    shadowColor: colors.primary,
+    transform: [{ scale: 1.06 }],
+    elevation: 10,
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.9,
+    shadowOpacity: 0.35,
     shadowRadius: 10,
   },
   dialogBtnTextBase: {
@@ -1856,12 +1864,12 @@ const styles = StyleSheet.create({
   /* Error & Alternative Version Modal */
   errorModalCard: {
     width: 480,
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderRadius: 16,
     padding: 26,
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#242424',
   },
   errorModalTitle: {
     color: '#FFFFFF',
@@ -1888,11 +1896,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     padding: 12,
     borderRadius: 10,
     borderWidth: 1.5,
-    borderColor: colors.primary,
+    borderColor: '#FFFFFF',
     marginBottom: 18,
     gap: 12,
   },
@@ -1902,7 +1910,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   suggestedVersionCat: {
-    color: colors.primary,
+    color: '#E0E0E0',
     fontSize: 11,
     fontWeight: '600',
     marginTop: 2,
@@ -1912,19 +1920,19 @@ const styles = StyleSheet.create({
   trackModalCard: {
     width: 380,
     maxHeight: '80%',
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderRadius: 14,
     padding: 20,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#242424',
   },
   infoModalCard: {
     width: 440,
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderRadius: 14,
     padding: 22,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#242424',
   },
   infoTitle: {
     color: '#FFFFFF',
@@ -1959,25 +1967,31 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderRadius: 8,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     marginVertical: 4,
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: '#2A2A2A',
   },
   trackItemSelected: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.20)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#262626',
   },
   trackItemFocused: {
-    borderColor: colors.primary,
+    borderColor: '#FFFFFF',
+    backgroundColor: tvColors.focusGray,
     transform: [{ scale: 1.03 }],
+    elevation: 8,
   },
   trackItemText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  trackItemTextFocused: {
+    color: '#000000',
+    fontWeight: '900',
   },
   emptyTrackText: {
     color: '#64748B',
@@ -1986,13 +2000,13 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
   },
   closeTrackBtn: {
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
     marginTop: 8,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#242424',
   },
   closeTrackBtnText: {
     color: '#FFFFFF',

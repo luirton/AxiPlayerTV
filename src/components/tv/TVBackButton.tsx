@@ -8,7 +8,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { tvColors } from '../../theme/tvTheme';
 
 interface TVBackButtonProps {
   onPress: () => void;
@@ -57,22 +57,22 @@ const styles = StyleSheet.create({
   button: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(21, 28, 48, 0.85)',
+    backgroundColor: '#181818',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#2A2A2A',
     alignSelf: 'flex-start',
   },
   focused: {
     borderColor: '#FFFFFF',
-    backgroundColor: colors.primary, // #00E5FF (Cores do sistema)
-    transform: [{ scale: Platform.isTV ? 1.08 : 1.04 }],
+    backgroundColor: tvColors.focusGray, // #E0E0E0 (Cinza Claro Selecionado)
+    transform: [{ scale: Platform.isTV ? 1.06 : 1.03 }],
     elevation: 10,
-    shadowColor: colors.primary,
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.9,
+    shadowOpacity: 0.35,
     shadowRadius: 8,
     zIndex: 10,
   },

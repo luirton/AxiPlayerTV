@@ -6,7 +6,6 @@ import {
   Alert,
   ScrollView,
   Pressable,
-  ActivityIndicator,
   Modal,
   FlatList,
 } from 'react-native';
@@ -18,9 +17,316 @@ import { storage } from '../../src/services/storage';
 import { xtreamClient, XtreamClient } from '../../src/services/xtreamClient';
 import { colors } from '../../src/theme/colors';
 
+interface SettingsCardTileProps {
+  icon: keyof typeof Ionicons.glyphMap;
+  iconDefaultColor: string;
+  iconBgColor: string;
+  title: string;
+  subtitle: string;
+  badgeCount: number;
+  onPress: () => void;
+  hasTVPreferredFocus?: boolean;
+}
+
+const SettingsCardTile = React.forwardRef<any, SettingsCardTileProps>(
+  (
+    {
+      icon,
+      iconDefaultColor,
+      iconBgColor,
+      title,
+      subtitle,
+      badgeCount,
+      onPress,
+      hasTVPreferredFocus,
+    },
+    ref
+  ) => {
+    const [isFocused, setIsFocused] = useState(false);
+
+    return (
+      <Pressable
+        ref={ref}
+        focusable={true}
+        hasTVPreferredFocus={hasTVPreferredFocus}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        onPress={onPress}
+        style={[
+          styles.listManagerTile,
+          isFocused && styles.listManagerTileFocused,
+        ]}
+      >
+        <View
+          style={[
+            styles.tileIconCircle,
+            { backgroundColor: isFocused ? 'rgba(7, 10, 18, 0.2)' : iconBgColor },
+          ]}
+        >
+          <Ionicons name={icon} size={24} color={isFocused ? '#070A12' : iconDefaultColor} />
+        </View>
+        <View style={styles.tileTextContainer}>
+          <Text style={[styles.tileTitle, isFocused && styles.tileTitleFocused]}>
+            {title}
+          </Text>
+          <Text style={[styles.tileSub, isFocused && styles.tileSubFocused]}>
+            {subtitle}
+          </Text>
+        </View>
+        <View style={[styles.tileBadge, isFocused && styles.tileBadgeFocused]}>
+          <Text style={[styles.tileBadgeText, isFocused && styles.tileBadgeTextFocused]}>
+            {badgeCount}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  }
+);
+
+function ReloadDayPillButton({
+  days,
+  isSelected,
+  onPress,
+}: {
+  days: number;
+  isSelected: boolean;
+  onPress: () => void;
+}) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <Pressable
+      focusable={true}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPress={onPress}
+      style={[
+        styles.reloadDayPill,
+        isSelected && styles.reloadDayPillSelected,
+        isFocused && styles.reloadDayPillFocused,
+      ]}
+    >
+      <Ionicons
+        name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+        size={18}
+        color={isFocused ? '#070A12' : isSelected ? colors.primary : '#6E7687'}
+      />
+      <Text
+        style={[
+          styles.reloadDayText,
+          isSelected && styles.reloadDayTextSelected,
+          isFocused && styles.reloadDayTextFocused,
+        ]}
+      >
+        {days} Dias {days === 5 ? '(Recomendado)' : ''}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ModalCloseButton({ onPress }: { onPress: () => void }) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <Pressable
+      focusable={true}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPress={onPress}
+      style={[
+        styles.tvModalCloseBtn,
+        isFocused && styles.tvModalCloseBtnFocused,
+      ]}
+    >
+      <Ionicons name="close" size={20} color={isFocused ? '#070A12' : '#fff'} />
+      <Text style={[styles.tvModalCloseBtnText, isFocused && styles.tvModalCloseBtnTextFocused]}>
+        Fechar
+      </Text>
+    </Pressable>
+  );
+}
+
+function ModalTabButton({
+  tabLabel,
+  isActive,
+  onPress,
+}: {
+  tabLabel: string;
+  isActive: boolean;
+  onPress: () => void;
+}) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <Pressable
+      focusable={true}
+      hasTVPreferredFocus={isActive}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPress={onPress}
+      style={[
+        styles.tvTabItem,
+        isActive && styles.tvTabItemActive,
+        isFocused && styles.tvTabItemFocused,
+      ]}
+    >
+      <Text
+        style={[
+          styles.tvTabText,
+          isActive && styles.tvTabTextActive,
+          isFocused && styles.tvTabTextFocused,
+        ]}
+      >
+        {tabLabel}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ModalFilterChipButton({
+  label,
+  isActive,
+  onPress,
+}: {
+  label: string;
+  isActive: boolean;
+  onPress: () => void;
+}) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <Pressable
+      focusable={true}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPress={onPress}
+      style={[
+        styles.tvFilterChip,
+        isActive && styles.tvFilterChipActive,
+        isFocused && styles.tvChipFocused,
+      ]}
+    >
+      <Text
+        style={[
+          styles.tvFilterChipText,
+          isActive && styles.tvFilterChipTextActive,
+          isFocused && styles.tvFilterChipTextFocused,
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ListItemPlayButton({ onPress }: { onPress: () => void }) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <Pressable
+      focusable={true}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPress={onPress}
+      style={[
+        styles.tvActionPlayBtn,
+        isFocused && styles.tvActionPlayBtnFocused,
+      ]}
+    >
+      <Ionicons name="play" size={16} color={isFocused ? '#070A12' : '#000'} />
+      <Text style={[styles.tvActionPlayBtnText, isFocused && styles.tvActionPlayBtnTextFocused]}>
+        Assistir
+      </Text>
+    </Pressable>
+  );
+}
+
+function ListItemRemoveButton({ onPress }: { onPress: () => void }) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <Pressable
+      focusable={true}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPress={onPress}
+      style={[
+        styles.tvActionRemoveBtn,
+        isFocused && styles.tvActionRemoveBtnFocused,
+      ]}
+    >
+      <Ionicons name="trash-outline" size={16} color={isFocused ? '#FFFFFF' : '#FF4D4F'} />
+      <Text style={[styles.tvActionRemoveBtnText, isFocused && styles.tvActionRemoveBtnTextFocused]}>
+        Remover
+      </Text>
+    </Pressable>
+  );
+}
+
+function formatExpirationDate(expDate?: string | number | null, isLoading?: boolean): string {
+  if (isLoading) {
+    return 'Consultando...';
+  }
+  if (!expDate || expDate === 'null' || expDate === '0' || expDate === 0) {
+    return 'Ilimitada / Vitalícia';
+  }
+
+  if (typeof expDate === 'string' && isNaN(Number(expDate))) {
+    return expDate;
+  }
+
+  const timestamp = Number(expDate);
+  if (!timestamp || isNaN(timestamp)) {
+    return 'Ilimitada / Vitalícia';
+  }
+
+  const dateMs = timestamp < 10000000000 ? timestamp * 1000 : timestamp;
+  const date = new Date(dateMs);
+
+  if (isNaN(date.getTime())) {
+    return 'Ilimitada / Vitalícia';
+  }
+
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+
+  const now = Date.now();
+  const diffDays = Math.ceil((dateMs - now) / (1000 * 60 * 60 * 24));
+
+  if (diffDays < 0) {
+    return `${day}/${month}/${year} (Expirada)`;
+  } else if (diffDays === 0) {
+    return `${day}/${month}/${year} (Expira hoje)`;
+  } else if (diffDays === 1) {
+    return `${day}/${month}/${year} (Expira amanhã)`;
+  } else {
+    return `${day}/${month}/${year} (${diffDays} dias restantes)`;
+  }
+}
+
+function getExpiryColor(expDate?: string | number | null, isLoading?: boolean): string {
+  if (isLoading) return '#9AA4BC';
+  if (!expDate || expDate === 'null' || expDate === '0' || expDate === 0) {
+    return '#4CD964';
+  }
+  const timestamp = Number(expDate);
+  if (!timestamp || isNaN(timestamp)) return '#4CD964';
+
+  const dateMs = timestamp < 10000000000 ? timestamp * 1000 : timestamp;
+  const now = Date.now();
+  const diffDays = Math.ceil((dateMs - now) / (1000 * 60 * 60 * 24));
+
+  if (diffDays < 0) return '#FF4D4D';
+  if (diffDays <= 7) return '#F5A623';
+  return '#4CD964';
+}
+
 export default function TVSettingsScreen() {
   const router = useRouter();
   const [profile, setProfile] = useState<any>(null);
+  const [expDate, setExpDate] = useState<string | null>(null);
+  const [isLoadingExp, setIsLoadingExp] = useState<boolean>(false);
   const [settings, setSettings] = useState<any>(null);
   const [isReloadingList, setIsReloadingList] = useState<boolean>(false);
 
@@ -59,6 +365,40 @@ export default function TVSettingsScreen() {
       storage.getAllWatchProgress(),
     ]);
     setProfile(active);
+    if (active?.expDate) {
+      setExpDate(active.expDate);
+    }
+
+    if (active?.serverUrl && active?.username && active?.password) {
+      if (!active.expDate) {
+        setIsLoadingExp(true);
+      }
+      const client = new XtreamClient(active.serverUrl, active.username, active.password);
+      client
+        .authenticate()
+        .then(async (auth) => {
+          if (auth?.user_info?.exp_date !== undefined) {
+            const freshExp = auth.user_info.exp_date || null;
+            setExpDate(freshExp);
+            const updatedProfile = {
+              ...active,
+              expDate: freshExp,
+              status: auth.user_info.status || 'Active',
+              maxConnections: auth.user_info.max_connections,
+            };
+            await storage.saveAccount(updatedProfile);
+            await storage.setActiveAccount(updatedProfile);
+            setProfile(updatedProfile);
+          }
+        })
+        .catch((err) => {
+          console.warn('Não foi possível verificar expiração da conta em segundo plano:', err);
+        })
+        .finally(() => {
+          setIsLoadingExp(false);
+        });
+    }
+
     setSettings(currentSettings);
     setFavChannels(channels || []);
     setFavMovies(movies || []);
@@ -82,6 +422,26 @@ export default function TVSettingsScreen() {
     try {
       xtreamClient.setCredentials(profile.serverUrl, profile.username, profile.password);
       await XtreamClient.clearPersistentCache();
+
+      // Atualiza também os dados da conta / expiração
+      try {
+        const auth = await xtreamClient.authenticate();
+        if (auth?.user_info?.exp_date !== undefined) {
+          const freshExp = auth.user_info.exp_date || null;
+          setExpDate(freshExp);
+          const updatedProfile = {
+            ...profile,
+            expDate: freshExp,
+            status: auth.user_info.status || 'Active',
+            maxConnections: auth.user_info.max_connections,
+          };
+          await storage.saveAccount(updatedProfile);
+          await storage.setActiveAccount(updatedProfile);
+          setProfile(updatedProfile);
+        }
+      } catch (authErr) {
+        console.warn('Erro ao reautenticar na recarga:', authErr);
+      }
 
       await Promise.all([
         xtreamClient.getLiveCategories(),
@@ -430,150 +790,50 @@ export default function TVSettingsScreen() {
 
         <View style={styles.listManagerGrid}>
           {/* Card Meus Favoritos */}
-          <Pressable
+          <SettingsCardTile
             ref={firstFocusRef}
-            focusable={true}
             hasTVPreferredFocus={true}
-            style={({ focused }: any) => [
-              styles.listManagerTile,
-              focused && styles.listManagerTileFocused,
-            ]}
+            icon="star"
+            iconDefaultColor="#FFD700"
+            iconBgColor="rgba(255, 215, 0, 0.15)"
+            title="⭐ Meus Favoritos"
+            subtitle="Canais, Filmes e Séries"
+            badgeCount={totalFavoritesCount}
             onPress={() => handleOpenListManager('favorites')}
-          >
-            {({ focused }: any) => (
-              <>
-                <View
-                  style={[
-                    styles.tileIconCircle,
-                    { backgroundColor: focused ? 'rgba(7, 10, 18, 0.2)' : 'rgba(255, 215, 0, 0.15)' },
-                  ]}
-                >
-                  <Ionicons name="star" size={24} color={focused ? '#070A12' : '#FFD700'} />
-                </View>
-                <View style={styles.tileTextContainer}>
-                  <Text style={[styles.tileTitle, focused && styles.tileTitleFocused]}>
-                    ⭐ Meus Favoritos
-                  </Text>
-                  <Text style={[styles.tileSub, focused && styles.tileSubFocused]}>
-                    Canais, Filmes e Séries
-                  </Text>
-                </View>
-                <View style={[styles.tileBadge, focused && styles.tileBadgeFocused]}>
-                  <Text style={[styles.tileBadgeText, focused && styles.tileBadgeTextFocused]}>
-                    {totalFavoritesCount}
-                  </Text>
-                </View>
-              </>
-            )}
-          </Pressable>
+          />
 
           {/* Card Continuar Assistindo */}
-          <Pressable
-            focusable={true}
-            style={({ focused }: any) => [
-              styles.listManagerTile,
-              focused && styles.listManagerTileFocused,
-            ]}
+          <SettingsCardTile
+            icon="play-forward-circle"
+            iconDefaultColor="#00E5FF"
+            iconBgColor="rgba(0, 229, 255, 0.15)"
+            title="▶ Continuar Assistindo"
+            subtitle="Histórico em andamento"
+            badgeCount={continueWatching.length}
             onPress={() => handleOpenListManager('continue')}
-          >
-            {({ focused }: any) => (
-              <>
-                <View
-                  style={[
-                    styles.tileIconCircle,
-                    { backgroundColor: focused ? 'rgba(7, 10, 18, 0.2)' : 'rgba(0, 229, 255, 0.15)' },
-                  ]}
-                >
-                  <Ionicons name="play-forward-circle" size={24} color={focused ? '#070A12' : '#00E5FF'} />
-                </View>
-                <View style={styles.tileTextContainer}>
-                  <Text style={[styles.tileTitle, focused && styles.tileTitleFocused]}>
-                    ▶ Continuar Assistindo
-                  </Text>
-                  <Text style={[styles.tileSub, focused && styles.tileSubFocused]}>
-                    Histórico em andamento
-                  </Text>
-                </View>
-                <View style={[styles.tileBadge, focused && styles.tileBadgeFocused]}>
-                  <Text style={[styles.tileBadgeText, focused && styles.tileBadgeTextFocused]}>
-                    {continueWatching.length}
-                  </Text>
-                </View>
-              </>
-            )}
-          </Pressable>
+          />
 
           {/* Card Minha Lista */}
-          <Pressable
-            focusable={true}
-            style={({ focused }: any) => [
-              styles.listManagerTile,
-              focused && styles.listManagerTileFocused,
-            ]}
+          <SettingsCardTile
+            icon="bookmark"
+            iconDefaultColor={colors.primary}
+            iconBgColor="rgba(0, 168, 225, 0.15)"
+            title="📑 Minha Lista"
+            subtitle="Títulos salvos na sua lista"
+            badgeCount={myList.length}
             onPress={() => handleOpenListManager('mylist')}
-          >
-            {({ focused }: any) => (
-              <>
-                <View
-                  style={[
-                    styles.tileIconCircle,
-                    { backgroundColor: focused ? 'rgba(7, 10, 18, 0.2)' : 'rgba(0, 168, 225, 0.15)' },
-                  ]}
-                >
-                  <Ionicons name="bookmark" size={24} color={focused ? '#070A12' : colors.primary} />
-                </View>
-                <View style={styles.tileTextContainer}>
-                  <Text style={[styles.tileTitle, focused && styles.tileTitleFocused]}>
-                    📑 Minha Lista
-                  </Text>
-                  <Text style={[styles.tileSub, focused && styles.tileSubFocused]}>
-                    Títulos salvos na sua lista
-                  </Text>
-                </View>
-                <View style={[styles.tileBadge, focused && styles.tileBadgeFocused]}>
-                  <Text style={[styles.tileBadgeText, focused && styles.tileBadgeTextFocused]}>
-                    {myList.length}
-                  </Text>
-                </View>
-              </>
-            )}
-          </Pressable>
+          />
 
           {/* Card Assistir Depois */}
-          <Pressable
-            focusable={true}
-            style={({ focused }: any) => [
-              styles.listManagerTile,
-              focused && styles.listManagerTileFocused,
-            ]}
+          <SettingsCardTile
+            icon="time"
+            iconDefaultColor="#FF9F0A"
+            iconBgColor="rgba(255, 159, 10, 0.15)"
+            title="🕒 Assistir Depois"
+            subtitle="Títulos para assistir mais tarde"
+            badgeCount={watchLater.length}
             onPress={() => handleOpenListManager('watchlater')}
-          >
-            {({ focused }: any) => (
-              <>
-                <View
-                  style={[
-                    styles.tileIconCircle,
-                    { backgroundColor: focused ? 'rgba(7, 10, 18, 0.2)' : 'rgba(255, 159, 10, 0.15)' },
-                  ]}
-                >
-                  <Ionicons name="time" size={24} color={focused ? '#070A12' : '#FF9F0A'} />
-                </View>
-                <View style={styles.tileTextContainer}>
-                  <Text style={[styles.tileTitle, focused && styles.tileTitleFocused]}>
-                    🕒 Assistir Depois
-                  </Text>
-                  <Text style={[styles.tileSub, focused && styles.tileSubFocused]}>
-                    Títulos para assistir mais tarde
-                  </Text>
-                </View>
-                <View style={[styles.tileBadge, focused && styles.tileBadgeFocused]}>
-                  <Text style={[styles.tileBadgeText, focused && styles.tileBadgeTextFocused]}>
-                    {watchLater.length}
-                  </Text>
-                </View>
-              </>
-            )}
-          </Pressable>
+          />
         </View>
       </View>
 
@@ -585,40 +845,14 @@ export default function TVSettingsScreen() {
         </Text>
 
         <View style={styles.reloadDaysRow}>
-          {[3, 4, 5].map((days) => {
-            const isSelected = currentReloadDays === days;
-            return (
-              <Pressable
-                key={days}
-                focusable={true}
-                onPress={() => handleSelectReloadDays(days)}
-                style={({ focused }: any) => [
-                  styles.reloadDayPill,
-                  isSelected && styles.reloadDayPillSelected,
-                  focused && styles.reloadDayPillFocused,
-                ]}
-              >
-                {({ focused }: any) => (
-                  <>
-                    <Ionicons
-                      name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={18}
-                      color={focused ? '#070A12' : isSelected ? colors.primary : '#6E7687'}
-                    />
-                    <Text
-                      style={[
-                        styles.reloadDayText,
-                        isSelected && styles.reloadDayTextSelected,
-                        focused && styles.reloadDayTextFocused,
-                      ]}
-                    >
-                      {days} Dias {days === 5 ? '(Recomendado)' : ''}
-                    </Text>
-                  </>
-                )}
-              </Pressable>
-            );
-          })}
+          {[3, 4, 5].map((days) => (
+            <ReloadDayPillButton
+              key={days}
+              days={days}
+              isSelected={currentReloadDays === days}
+              onPress={() => handleSelectReloadDays(days)}
+            />
+          ))}
         </View>
 
         <View style={styles.reloadStatusRow}>
@@ -651,6 +885,12 @@ export default function TVSettingsScreen() {
           <Text style={styles.infoLabel}>Status:</Text>
           <Text style={[styles.infoValue, { color: '#4CD964' }]}>Conectado e Autorizado</Text>
         </View>
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Validade:</Text>
+          <Text style={[styles.infoValue, { color: getExpiryColor(expDate, isLoadingExp) }]}>
+            {formatExpirationDate(expDate, isLoadingExp)}
+          </Text>
+        </View>
       </View>
 
       {/* Playback Settings Card */}
@@ -671,7 +911,7 @@ export default function TVSettingsScreen() {
         <Text style={styles.cardTitle}>⭐ AUTORIA & DESENVOLVIMENTO</Text>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Desenvolvedor Oficial:</Text>
-          <Text style={[styles.infoValue, { color: colors.primary }]}>Luirton Gurgel</Text>
+          <Text style={[styles.infoValue, { color: colors.primary }]}>Create by Axion</Text>
         </View>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Repositório:</Text>
@@ -745,23 +985,7 @@ export default function TVSettingsScreen() {
                 </Text>
               </View>
 
-              <Pressable
-                focusable={true}
-                style={({ focused }: any) => [
-                  styles.tvModalCloseBtn,
-                  focused && styles.tvModalCloseBtnFocused,
-                ]}
-                onPress={() => setListManagerVisible(false)}
-              >
-                {({ focused }: any) => (
-                  <>
-                    <Ionicons name="close" size={20} color={focused ? '#070A12' : '#fff'} />
-                    <Text style={[styles.tvModalCloseBtnText, focused && styles.tvModalCloseBtnTextFocused]}>
-                      Fechar
-                    </Text>
-                  </>
-                )}
-              </Pressable>
+              <ModalCloseButton onPress={() => setListManagerVisible(false)} />
             </View>
 
             {/* Abas Superiores */}
@@ -777,29 +1001,12 @@ export default function TVSettingsScreen() {
                     ? `Minha Lista (${myList.length})`
                     : `Depois (${watchLater.length})`;
                 return (
-                  <Pressable
+                  <ModalTabButton
                     key={tab}
-                    focusable={true}
-                    hasTVPreferredFocus={isActive}
-                    style={({ focused }: any) => [
-                      styles.tvTabItem,
-                      isActive && styles.tvTabItemActive,
-                      focused && styles.tvTabItemFocused,
-                    ]}
+                    tabLabel={tabLabel}
+                    isActive={isActive}
                     onPress={() => handleChangeTab(tab)}
-                  >
-                    {({ focused }: any) => (
-                      <Text
-                        style={[
-                          styles.tvTabText,
-                          isActive && styles.tvTabTextActive,
-                          focused && styles.tvTabTextFocused,
-                        ]}
-                      >
-                        {tabLabel}
-                      </Text>
-                    )}
-                  </Pressable>
+                  />
                 );
               })}
             </View>
@@ -826,28 +1033,12 @@ export default function TVSettingsScreen() {
                     ? `Filmes (${count})`
                     : `Séries (${count})`;
                 return (
-                  <Pressable
+                  <ModalFilterChipButton
                     key={cat}
-                    focusable={true}
-                    style={({ focused }: any) => [
-                      styles.tvFilterChip,
-                      isActive && styles.tvFilterChipActive,
-                      focused && styles.tvChipFocused,
-                    ]}
+                    label={label}
+                    isActive={isActive}
                     onPress={() => setCategoryFilter(cat)}
-                  >
-                    {({ focused }: any) => (
-                      <Text
-                        style={[
-                          styles.tvFilterChipText,
-                          isActive && styles.tvFilterChipTextActive,
-                          focused && styles.tvFilterChipTextFocused,
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    )}
-                  </Pressable>
+                  />
                 );
               })}
             </View>
@@ -903,41 +1094,8 @@ export default function TVSettingsScreen() {
                     </View>
 
                     <View style={styles.tvItemActions}>
-                      <Pressable
-                        focusable={true}
-                        style={({ focused }: any) => [
-                          styles.tvActionPlayBtn,
-                          focused && styles.tvActionPlayBtnFocused,
-                        ]}
-                        onPress={() => handlePlayListItem(item)}
-                      >
-                        {({ focused }: any) => (
-                          <>
-                            <Ionicons name="play" size={16} color={focused ? '#070A12' : '#000'} />
-                            <Text style={[styles.tvActionPlayBtnText, focused && styles.tvActionPlayBtnTextFocused]}>
-                              Assistir
-                            </Text>
-                          </>
-                        )}
-                      </Pressable>
-
-                      <Pressable
-                        focusable={true}
-                        style={({ focused }: any) => [
-                          styles.tvActionRemoveBtn,
-                          focused && styles.tvActionRemoveBtnFocused,
-                        ]}
-                        onPress={() => handleRemoveListItem(listManagerTab, item)}
-                      >
-                        {({ focused }: any) => (
-                          <>
-                            <Ionicons name="trash-outline" size={16} color={focused ? '#FFFFFF' : '#FF4D4F'} />
-                            <Text style={[styles.tvActionRemoveBtnText, focused && styles.tvActionRemoveBtnTextFocused]}>
-                              Remover
-                            </Text>
-                          </>
-                        )}
-                      </Pressable>
+                      <ListItemPlayButton onPress={() => handlePlayListItem(item)} />
+                      <ListItemRemoveButton onPress={() => handleRemoveListItem(listManagerTab, item)} />
                     </View>
                   </View>
                 )}
@@ -953,7 +1111,7 @@ export default function TVSettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   content: {
     padding: 24,
@@ -971,15 +1129,15 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   card: {
-    backgroundColor: '#0E1322',
+    backgroundColor: '#121212',
     borderRadius: 12,
     padding: 18,
     marginBottom: 16,
     borderWidth: 1.5,
-    borderColor: '#1B2338',
+    borderColor: '#242424',
   },
   cardTitle: {
-    color: colors.primary,
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1,
@@ -1003,24 +1161,20 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1B2338',
+    borderColor: '#2A2A2A',
   },
   reloadDayPillSelected: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.16)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
   },
   reloadDayPillFocused: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.focusGray,
     borderColor: '#FFFFFF',
-    borderWidth: 2.5,
-    transform: [{ scale: 1.08 }],
-    elevation: 12,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 10,
+    borderWidth: 2,
+    transform: [{ scale: 1.05 }],
+    elevation: 10,
   },
   reloadDayText: {
     color: '#C5C9D6',
@@ -1028,10 +1182,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   reloadDayTextSelected: {
-    color: colors.primary,
+    color: '#000000',
+    fontWeight: '900',
   },
   reloadDayTextFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   reloadStatusRow: {
@@ -1088,10 +1243,10 @@ const styles = StyleSheet.create({
   listManagerTile: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#13192B',
+    backgroundColor: '#1C1C1E',
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: '#1F2942',
+    borderColor: '#2A2A2A',
     paddingVertical: 14,
     paddingHorizontal: 16,
     minWidth: 260,
@@ -1099,27 +1254,23 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   listManagerTileFocused: {
-    backgroundColor: colors.primary,
+    backgroundColor: '#FFFFFF',
     borderColor: '#FFFFFF',
-    borderWidth: 3,
-    transform: [{ scale: 1.05 }],
-    elevation: 14,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 10,
+    borderWidth: 2,
+    transform: [{ scale: 1.04 }],
+    elevation: 12,
   },
   tileTitleFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   tileSubFocused: {
-    color: '#13192B',
+    color: '#333333',
     fontWeight: '700',
   },
   tileBadgeFocused: {
-    backgroundColor: '#070A12',
-    borderColor: '#070A12',
+    backgroundColor: '#000000',
+    borderColor: '#000000',
   },
   tileBadgeTextFocused: {
     color: '#FFFFFF',
@@ -1147,15 +1298,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   tileBadge: {
-    backgroundColor: '#1E273E',
+    backgroundColor: '#2A2A2A',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#2F3C5E',
+    borderColor: '#3A3A3A',
   },
   tileBadgeText: {
-    color: colors.primary,
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '900',
   },
@@ -1171,10 +1322,10 @@ const styles = StyleSheet.create({
   tvModalContent: {
     width: '90%',
     maxHeight: '90%',
-    backgroundColor: '#0B0F1B',
+    backgroundColor: '#121212',
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: '#1E273E',
+    borderColor: '#242424',
     padding: 24,
   },
   tvModalHeader: {
@@ -1183,7 +1334,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E273E',
+    borderBottomColor: '#242424',
     marginBottom: 16,
   },
   tvModalHeaderTitleBox: {
@@ -1203,9 +1354,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 8,
-    backgroundColor: '#1C2438',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#2D3A58',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   tvModalCloseBtnText: {
     color: '#FFFFFF',
@@ -1213,20 +1364,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tvModalCloseBtnFocused: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.focusGray,
     borderColor: '#FFFFFF',
-    borderWidth: 2.5,
-    transform: [{ scale: 1.08 }],
+    borderWidth: 2,
+    transform: [{ scale: 1.06 }],
     elevation: 10,
   },
   tvModalCloseBtnTextFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   tvBtnFocused: {
     borderColor: '#FFFFFF',
-    backgroundColor: colors.primary,
-    borderWidth: 2.5,
+    backgroundColor: colors.focusGray,
+    borderWidth: 2,
   },
   tvTabsRow: {
     flexDirection: 'row',
@@ -1237,20 +1388,20 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#13192B',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1E273E',
+    borderColor: '#2A2A2A',
   },
   tvTabItemActive: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.15)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
   },
   tvTabItemFocused: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.focusGray,
     borderColor: '#FFFFFF',
-    borderWidth: 2.5,
-    transform: [{ scale: 1.08 }],
-    elevation: 12,
+    borderWidth: 2,
+    transform: [{ scale: 1.06 }],
+    elevation: 10,
   },
   tvTabText: {
     color: '#8E99AF',
@@ -1258,10 +1409,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tvTabTextActive: {
-    color: colors.primary,
+    color: '#000000',
+    fontWeight: '900',
   },
   tvTabTextFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   tvFilterRow: {
@@ -1273,19 +1425,19 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 14,
     borderRadius: 14,
-    backgroundColor: '#121727',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1,
-    borderColor: '#1E273E',
+    borderColor: '#2A2A2A',
   },
   tvFilterChipActive: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.2)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
   },
   tvChipFocused: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.focusGray,
     borderColor: '#FFFFFF',
-    borderWidth: 2.5,
-    transform: [{ scale: 1.08 }],
+    borderWidth: 2,
+    transform: [{ scale: 1.06 }],
     elevation: 10,
   },
   tvFilterChipText: {
@@ -1294,10 +1446,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   tvFilterChipTextActive: {
-    color: colors.primary,
+    color: '#000000',
+    fontWeight: '900',
   },
   tvFilterChipTextFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   tvItemsFlatList: {
@@ -1310,10 +1463,10 @@ const styles = StyleSheet.create({
   tvItemCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#121727',
+    backgroundColor: '#181818',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#1E273E',
+    borderColor: '#2A2A2A',
     padding: 10,
     gap: 14,
   },
@@ -1321,7 +1474,7 @@ const styles = StyleSheet.create({
     width: 50,
     height: 65,
     borderRadius: 6,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1342,7 +1495,7 @@ const styles = StyleSheet.create({
   },
   tvPosterProgressBarFill: {
     height: '100%',
-    backgroundColor: '#00E5FF',
+    backgroundColor: '#FFFFFF',
   },
   tvItemInfo: {
     flex: 1,
@@ -1373,10 +1526,10 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   tvActionPlayBtnFocused: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.focusGray,
     borderColor: '#FFFFFF',
-    borderWidth: 2.5,
-    transform: [{ scale: 1.08 }],
+    borderWidth: 2,
+    transform: [{ scale: 1.06 }],
     elevation: 10,
   },
   tvActionPlayBtnText: {
@@ -1385,7 +1538,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   tvActionPlayBtnTextFocused: {
-    color: '#070A12',
+    color: '#000000',
     fontWeight: '900',
   },
   tvActionRemoveBtn: {

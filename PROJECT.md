@@ -13,7 +13,7 @@ Diferente do app mobile, o **Axi Player TV** é construído desde a raiz para:
 
 ## 2. Repositórios e Versionamento
 
-* **Autor / Criador:** **Luirton Gurgel** ([GitHub: @luirton](https://github.com/luirton))
+* **Autor / Criador:** **Create by Axion**
 * **GitHub Oficial:** [https://github.com/luirton/AxiPlayerTV.git](https://github.com/luirton/AxiPlayerTV.git)
 * **GitLab Oficial:** [https://gitlab.com/luirton/AxiPlayerTV.git](https://gitlab.com/luirton/AxiPlayerTV.git)
 * **Package / Bundle ID:** `com.axiplayertv.app`
@@ -45,7 +45,7 @@ Diferente do app mobile, o **Axi Player TV** é construído desde a raiz para:
   * Emblema 3D translúcido com animação de pulso neon (`assets/emblem_transparent.png`).
   * Título oficial: **AxiPlayer TV** (Android TV & Google TV Edition).
   * Card com guia de navegação por controle remoto (D-Pad + tecla OK).
-  * Autoria oficial: **Created by Luirton Gurgel** com link para o GitHub (@luirton).
+  * Autoria oficial: **Create by Axion**.
 * **Coluna Direita:**
   * Seletor de abas amigável para controle remoto:
     1. **Link da Lista (M3U / HLS / Curto):** Parser em tempo real que extrai credenciais de URLs de IPTV completas ou links curtos com detecção visual imediata e fallback inteligente (correção de porta `:80` e download M3U).
@@ -56,7 +56,7 @@ Diferente do app mobile, o **Axi Player TV** é construído desde a raiz para:
 ### 4.1 Nova Splash Screen Dinâmica 16:9 (`app/index.tsx`)
 * Animação do emblema 3D translúcido com escala suave e pulso neon contínuo.
 * Feedback de status de inicialização em tempo real: *"Iniciando..."*, *"Verificando perfil salvo..."*, *"Carregando lista IPTV..."*, *"Pronto!"*.
-* Rodapé de autoria oficial: *"Axi Player TV • Created by Luirton Gurgel"*.
+* Rodapé de autoria oficial: *"Axi Player TV • Create by Axion"*.
 
 ### 4.2 Menu Lateral Retrátil (Sidebar Retrátil)
 * **Estado Recolhido:** Faixa vertical estreita à esquerda exibindo apenas o emblema neon e ícones elegantes:
@@ -153,7 +153,7 @@ Diferente do app mobile, o **Axi Player TV** é construído desde a raiz para:
 ### 4.7 Configurações do App (`app/(tv)/settings.tsx`)
 * Card de Perfil Ativo com status de conexão.
 * Preferências de transmissão e motor de decodificação de vídeo.
-* Card oficial de autoria: **Luirton Gurgel** (GitHub: github.com/luirton).
+* Card oficial de autoria: **Create by Axion**.
 * Ações de limpeza de cache de EPG e desconexão de conta.
 
 ---
@@ -256,7 +256,7 @@ axi-player-tv/
   * Criação da Splash Screen animada 16:9 (`app/index.tsx`) com feedback de carregamento em tempo real.
   * Refatoração da tela de Login (`app/login.tsx`) em 2 colunas com suporte a Smart Link, dados Xtream, detecção de credenciais em tempo real, multi-tentativas com fallback e lista de contas salvas.
   * Integração de carrosséis de Favoritos, Continuar Assistindo, Assistir Depois e Marcas de Streaming no Dashboard (`app/(tv)/home.tsx`).
-  * Inclusão do rodapé e card de autoria oficial *"Created by Luirton Gurgel"* com links para o GitHub.
+  * Inclusão do rodapé e card de autoria oficial *"Create by Axion"*.
   * Compilação TypeScript validada com 0 erros (`npx tsc --noEmit`).
 * **Sincronização e Push:**
   * Commit realizado: `f00c4a1`

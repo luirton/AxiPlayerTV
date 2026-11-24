@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,10 +6,8 @@ import {
   StyleSheet,
   ActivityIndicator,
   FlatList,
-  Pressable,
   BackHandler,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { FocusableCard } from '../../src/components/tv/FocusableCard';
 import { FocusablePill } from '../../src/components/tv/FocusablePill';
@@ -25,16 +23,16 @@ type SortMode = 'default' | 'asc' | 'desc';
 
 export default function TVMoviesScreen() {
   const router = useRouter();
-  const { categoryId: targetCategoryId } = useLocalSearchParams<{ categoryId?: string }>();
+  const { categoryId: targetCategoryId, movieId: targetMovieId } = useLocalSearchParams<{ categoryId?: string; movieId?: string }>();
 
   // Catalog State
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [movies, setMovies] = useState<VodStream[]>([]);
-  const [focusedMovie, setFocusedMovie] = useState<VodStream | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [isLoading, setIsLoading] = useState(true);
+  const [isContentLoading, setIsContentLoading] = useState(false);
 
   // Details Modal State (Imagem 8)
   const [selectedMovieForDetails, setSelectedMovieForDetails] = useState<VodStream | null>(null);
@@ -57,7 +55,12 @@ export default function TVMoviesScreen() {
 
       setFavoriteIds(favIds || []);
 
-      const allCategories: Category[] = [];
+      const allCategories: Category[] = [
+        {
+          category_id: 'all',
+          category_name: 'Todos os Filmes',
+        },
+      ];
       if (favIds && favIds.length > 0) {
         allCategories.push({
           category_id: 'favorites',
@@ -74,7 +77,23 @@ export default function TVMoviesScreen() {
           if (match) initialCat = match;
         }
         setSelectedCategory(initialCat);
-        loadMovies(initialCat.category_id, cats[0]?.category_id);
+        await loadMovies(initialCat.category_id, cats[0]?.category_id);
+      }
+
+      if (targetMovieId) {
+        try {
+          const info = await xtreamClient.getVodInfo(Number(targetMovieId));
+          if (info && info.movie_data) {
+            setSelectedMovieForDetails({
+              stream_id: Number(targetMovieId),
+              name: info.movie_data.name || '',
+              stream_icon: info.movie_data.stream_icon || '',
+              container_extension: info.movie_data.container_extension || 'mp4',
+            } as any);
+          }
+        } catch (e) {
+          console.warn('Erro ao abrir detalhes do filme alvo:', e);
+        }
       }
     } catch (err) {
       console.error('Error loading movie categories:', err);
@@ -84,6 +103,7 @@ export default function TVMoviesScreen() {
   };
 
   const loadMovies = async (categoryId: string, fallbackRealCatId?: string) => {
+    setIsContentLoading(true);
     try {
       let list: VodStream[] = [];
       if (categoryId === 'favorites') {
@@ -91,23 +111,18 @@ export default function TVMoviesScreen() {
         if (list.length === 0 && fallbackRealCatId) {
           list = await xtreamClient.getVodStreams(fallbackRealCatId);
         }
+      } else if (categoryId === 'all') {
+        list = await xtreamClient.getVodStreams('all');
       } else {
         list = await xtreamClient.getVodStreams(categoryId);
       }
 
       setMovies(list || []);
-      if (list && list.length > 0) {
-        setFocusedMovie(list[0]);
-      } else {
-        setFocusedMovie(null);
-      }
     } catch (err) {
       console.error('Error loading movies:', err);
+    } finally {
+      setIsContentLoading(false);
     }
-  };
-
-  const handleFocusMovie = (movie: VodStream) => {
-    setFocusedMovie(movie);
   };
 
   // Abre a Tela de Detalhes Cinematográfica (Imagem 8) ao clicar no card
@@ -144,11 +159,6 @@ export default function TVMoviesScreen() {
     if (selectedCategory?.category_id === 'favorites') {
       const updatedFavs = await storage.getFavoriteMovies();
       setMovies(updatedFavs);
-      if (updatedFavs.length > 0) {
-        handleFocusMovie(updatedFavs[0]);
-      } else {
-        setFocusedMovie(null);
-      }
     }
   };
 
@@ -196,7 +206,7 @@ export default function TVMoviesScreen() {
         <View style={styles.categoryInfoBar}>
           <TVBackButton
             onPress={() => (router.canGoBack() ? router.back() : router.push('/(tv)/home'))}
-            label=""
+            label="Voltar"
             style={{ marginRight: 14 }}
           />
 
@@ -244,7 +254,13 @@ export default function TVMoviesScreen() {
               return (
                 <FocusablePill
                   key={cat.category_id}
-                  label={cat.category_id === 'favorites' ? cat.category_name : cleanCategoryName(cat.category_name, 'movie')}
+                  label={
+                    cat.category_id === 'all'
+                      ? 'Todos os Filmes'
+                      : cat.category_id === 'favorites'
+                      ? cat.category_name
+                      : cleanCategoryName(cat.category_name, 'movie')
+                  }
                   variant="category"
                   isSelected={isSelected}
                   onPress={() => {
@@ -262,37 +278,52 @@ export default function TVMoviesScreen() {
       {/* 2. GRADE (GRID) DE PÔSTERES COM ROLAGEM VERTICAL               */}
       {/* ============================================================== */}
       <View style={styles.gridWrapper}>
-        <FlatList
-          data={sortedMovies}
-          keyExtractor={(item) => String(item.stream_id)}
-          numColumns={6}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={18}
-          maxToRenderPerBatch={24}
-          windowSize={9}
-          contentContainerStyle={styles.gridContent}
-          columnWrapperStyle={styles.gridRow}
-          renderItem={({ item }) => {
-            const isFav = favoriteIds.includes(item.stream_id);
-            return (
-              <FocusableCard
-                title={item.name}
-                imageUrl={item.stream_icon}
-                type="movie"
-                rating={
-                  item.rating_5based
-                    ? (Number(item.rating_5based) * 2).toFixed(1)
-                    : undefined
-                }
-                width={128}
-                aspectRatio={2 / 3}
-                badge={isFav ? '⭐' : undefined}
-                onFocus={() => handleFocusMovie(item)}
-                onPress={() => handleOpenDetails(item)}
-              />
-            );
-          }}
-        />
+        {isContentLoading ? (
+          <View style={styles.contentLoadingContainer}>
+            <ActivityIndicator size="large" color="#FFFFFF" />
+            <Text style={styles.contentLoadingTitle}>
+              {selectedCategory?.category_id === 'all'
+                ? 'Carregando Todos os Filmes...'
+                : 'Carregando Títulos...'}
+            </Text>
+            <Text style={styles.contentLoadingSub}>
+              {selectedCategory?.category_id === 'all'
+                ? 'Por favor, aguarde... Estamos sincronizando o catálogo completo de filmes com o servidor.'
+                : 'Sincronizando os filmes da categoria selecionada...'}
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={sortedMovies}
+            keyExtractor={(item) => String(item.stream_id)}
+            numColumns={6}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={18}
+            maxToRenderPerBatch={24}
+            windowSize={9}
+            contentContainerStyle={styles.gridContent}
+            columnWrapperStyle={styles.gridRow}
+            renderItem={({ item }) => {
+              const isFav = favoriteIds.includes(item.stream_id);
+              return (
+                <FocusableCard
+                  title={item.name}
+                  imageUrl={item.stream_icon}
+                  type="movie"
+                  rating={
+                    item.rating_5based
+                      ? (Number(item.rating_5based) * 2).toFixed(1)
+                      : undefined
+                  }
+                  width={128}
+                  aspectRatio={2 / 3}
+                  badge={isFav ? '⭐' : undefined}
+                  onPress={() => handleOpenDetails(item)}
+                />
+              );
+            }}
+          />
+        )}
       </View>
 
       {/* ============================================================== */}
@@ -315,11 +346,11 @@ export default function TVMoviesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
   },
   centerContainer: {
     flex: 1,
-    backgroundColor: '#070A12',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -333,9 +364,9 @@ const styles = StyleSheet.create({
   topHeaderArea: {
     paddingTop: 16,
     paddingHorizontal: 24,
-    backgroundColor: '#0A0E18',
+    backgroundColor: '#000000',
     borderBottomWidth: 1,
-    borderBottomColor: '#161B2E',
+    borderBottomColor: '#1A1A1A',
   },
   categoryInfoBar: {
     flexDirection: 'row',
@@ -347,17 +378,17 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#2A2A2A',
   },
   catalogBackBtnFocused: {
-    borderColor: colors.focusRing,
-    backgroundColor: 'rgba(0, 229, 255, 0.25)',
-    transform: [{ scale: 1.1 }],
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
+    transform: [{ scale: 1.08 }],
   },
   categoryTitleGroup: {
     flex: 1,
@@ -382,16 +413,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: '#151C30',
+    backgroundColor: '#1C1C1E',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#2A2A2A',
   },
   sortPillSelected: {
-    backgroundColor: colors.primary, // #00E5FF (Cores do sistema)
-    borderColor: colors.primary,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   sortPillFocused: {
-    borderColor: colors.focusRing,
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
     transform: [{ scale: 1.05 }],
   },
   sortPillText: {
@@ -400,7 +432,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sortPillTextSelected: {
-    color: '#FFFFFF',
+    color: '#000000',
     fontWeight: '900',
   },
   categoriesBarWrapper: {
@@ -414,17 +446,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 16,
-    backgroundColor: '#151C30',
+    backgroundColor: '#181818',
     borderWidth: 1.5,
-    borderColor: '#1E2845',
+    borderColor: '#262626',
   },
   catPillSelected: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(0, 229, 255, 0.15)',
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
   },
   catPillFocused: {
-    borderColor: colors.focusRing,
-    backgroundColor: 'rgba(0, 229, 255, 0.3)',
+    borderColor: '#FFFFFF',
+    backgroundColor: colors.focusGray,
     transform: [{ scale: 1.05 }],
   },
   catPillText: {
@@ -433,7 +465,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   catPillTextSelected: {
-    color: '#FFFFFF',
+    color: '#000000',
     fontWeight: '900',
   },
 
@@ -450,5 +482,26 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
     gap: 12,
     marginBottom: 14,
+  },
+  contentLoadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  contentLoadingTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginTop: 16,
+    letterSpacing: 0.5,
+  },
+  contentLoadingSub: {
+    color: '#8E95A5',
+    fontSize: 13,
+    marginTop: 8,
+    textAlign: 'center',
+    maxWidth: 480,
+    lineHeight: 18,
   },
 });

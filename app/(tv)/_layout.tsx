@@ -1,4 +1,3 @@
-import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Slot, usePathname } from 'expo-router';
 import { TVSidebar } from '../../src/components/tv/TVSidebar';
@@ -21,7 +20,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: '#050505',
+    backgroundColor: '#000000',
   },
   mainContent: {
     flex: 1,

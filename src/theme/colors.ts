@@ -2,13 +2,15 @@ import { tvColors } from './tvTheme';
 
 export const colors = {
   ...tvColors,
-  // Backward compatibility aliases
-  primaryAmber: tvColors.neonPurple,
-  primaryCrimson: tvColors.neonMagenta,
-  brandDarkBg: tvColors.background,
-  textMuted: '#94A3B8',
-  borderHighlight: tvColors.primary,
-  focusRing: tvColors.primary, // #00E5FF
-  focusYellow: tvColors.primary,
-  accentYellow: tvColors.primary,
+  // Unified TV theme aliases
+  primaryAmber: '#E0E0E0',
+  primaryCrimson: '#FF3B30',
+  brandDarkBg: tvColors.background, // #000000
+  textMuted: tvColors.textMuted,
+  borderHighlight: '#FFFFFF',
+  focusRing: '#FFFFFF',
+  focusYellow: '#E0E0E0',
+  accentYellow: '#FFFFFF',
+  brandPrimary: '#FFFFFF',
+  brandSelection: '#E0E0E0',
 };
