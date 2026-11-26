@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   BackHandler,
   Modal,
+  DeviceEventEmitter,
 } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,19 +32,34 @@ export default function TVLiveScreen() {
   const [streamUrl, setStreamUrl] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
 
-  // OSD & Remote Navigation State
+  // OSD, Zapping Banner & Remote Navigation State
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isOverlayOpen, setIsOverlayOpen] = useState(true);
+  const [isZappingBannerVisible, setIsZappingBannerVisible] = useState(false);
+  const [showEpgModal, setShowEpgModal] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [contentFit, setContentFit] = useState<'contain' | 'cover' | 'fill'>('contain');
   const [currentEpg, setCurrentEpg] = useState<EpgProgram | null>(null);
   const [epgList, setEpgList] = useState<EpgProgram[]>([]);
   const [showExitDialog, setShowExitDialog] = useState(false);
 
+  // Timers and Refs
   const overlayTimerRef = useRef<any>(null);
-  const centerFocusRef = useRef<any>(null);
+  const zappingTimerRef = useRef<any>(null);
+  const tuneDebounceTimerRef = useRef<any>(null);
+  const zappingLockRef = useRef(false);
+  const lastZappingTimeRef = useRef<number>(0);
+  const previousChannelRef = useRef<LiveChannel | null>(null);
+  const lastBackPressRef = useRef<number>(0);
   const activeChannelRef = useRef<LiveChannel | null>(null);
   const channelsRef = useRef<LiveChannel[]>([]);
+
+  // Spatial Focus Refs
+  const centerFocusRef = useRef<any>(null);
+  const upFocusRef = useRef<any>(null);
+  const downFocusRef = useRef<any>(null);
+  const leftFocusRef = useRef<any>(null);
+  const rightFocusRef = useRef<any>(null);
 
   useEffect(() => {
     activeChannelRef.current = activeChannel;
@@ -167,7 +183,7 @@ export default function TVLiveScreen() {
     }
   };
 
-  // Abre o overlay de controles do player de TV ao vivo com temporizador de auto-hide
+  // Abre o overlay unificado de controles com temporizador de auto-hide
   const openOverlay = useCallback((duration: number = 6000) => {
     setIsOverlayOpen(true);
     if (overlayTimerRef.current) {
@@ -189,6 +205,15 @@ export default function TVLiveScreen() {
   const resetOverlayTimer = useCallback(() => {
     openOverlay(6000);
   }, [openOverlay]);
+
+  // Ao trocar de canal via Zapping ou controle, abre o overlay unificado diretamente
+  const showZappingBanner = useCallback((duration: number = 4000) => {
+    openOverlay(duration);
+  }, [openOverlay]);
+
+  const closeZappingBanner = useCallback(() => {
+    closeOverlay();
+  }, [closeOverlay]);
 
   // Alterna Play / Pause do Player de TV ao Vivo
   const togglePlayPause = useCallback(() => {
@@ -241,102 +266,189 @@ export default function TVLiveScreen() {
     }
   };
 
+  // Executa o carregamento da stream e EPG no player de vídeo
+  const executeTuneStream = useCallback(
+    async (channel: LiveChannel) => {
+      try {
+        const settings = await storage.getSettings().catch(() => null);
+        const ext = settings?.streamFormat === 'ts' ? 'ts' : 'm3u8';
+        const url = xtreamClient.getLiveStreamUrl(channel.stream_id, ext);
+        setStreamUrl(url);
+
+        if (player) {
+          try {
+            player.replace(url);
+            player.play();
+            setIsPlaying(true);
+          } catch (e) {
+            console.warn('Error replacing player stream:', e);
+          }
+        }
+
+        storage.saveLastLiveChannel(channel);
+
+        // Fetch EPG in background
+        try {
+          const fetchedEpg = await xtreamClient.getShortEpg(channel.stream_id);
+          if (activeChannelRef.current?.stream_id === channel.stream_id) {
+            setEpgList(fetchedEpg || []);
+            if (fetchedEpg && fetchedEpg.length > 0) {
+              setCurrentEpg(fetchedEpg[0]);
+            } else {
+              setCurrentEpg(null);
+            }
+          }
+        } catch {
+          if (activeChannelRef.current?.stream_id === channel.stream_id) {
+            setEpgList([]);
+            setCurrentEpg(null);
+          }
+        }
+      } catch (err) {
+        console.warn('Erro ao carregar canal:', err);
+      }
+    },
+    [player]
+  );
+
   // Tune into a Channel (Instant Video Stream Switch)
   const tuneChannel = useCallback(
     async (channel: LiveChannel, showBanner: boolean = true, forceReload: boolean = false) => {
+      if (tuneDebounceTimerRef.current) {
+        clearTimeout(tuneDebounceTimerRef.current);
+      }
+
       const currentChan = activeChannelRef.current || activeChannel;
       const isSameChannel = currentChan && String(currentChan.stream_id) === String(channel.stream_id);
 
       if (isSameChannel && !forceReload) {
-        // Se for o mesmo canal que já está sendo assistido, NÃO recarrega o player de vídeo!
         if (showBanner) {
-          openOverlay(4500);
+          showZappingBanner(3500);
         }
         return;
+      }
+
+      // Salva canal anterior para CH Return
+      if (currentChan && String(currentChan.stream_id) !== String(channel.stream_id)) {
+        previousChannelRef.current = currentChan;
       }
 
       activeChannelRef.current = channel;
       setActiveChannel(channel);
 
-      // Obter formato preferido ou default m3u8
-      const settings = await storage.getSettings().catch(() => null);
-      const ext = settings?.streamFormat === 'ts' ? 'ts' : 'm3u8';
-
-      // Generate video stream URL
-      const url = xtreamClient.getLiveStreamUrl(channel.stream_id, ext);
-      setStreamUrl(url);
-
-      if (player) {
-        try {
-          player.replace(url);
-          player.play();
-          setIsPlaying(true);
-        } catch (e) {
-          console.warn('Error replacing player stream:', e);
-        }
-      }
-
-      // Persist as last watched
-      storage.saveLastLiveChannel(channel);
-
-      // Exibe overlay do canal sintonizado
       if (showBanner) {
-        openOverlay(5000);
+        showZappingBanner(3500);
       } else {
-        closeOverlay();
+        closeZappingBanner();
       }
 
-      // Fetch EPG in background
-      try {
-        const fetchedEpg = await xtreamClient.getShortEpg(channel.stream_id);
-        if (activeChannelRef.current?.stream_id === channel.stream_id) {
-          setEpgList(fetchedEpg || []);
-          if (fetchedEpg && fetchedEpg.length > 0) {
-            setCurrentEpg(fetchedEpg[0]);
-          } else {
-            setCurrentEpg(null);
-          }
-        }
-      } catch {
-        if (activeChannelRef.current?.stream_id === channel.stream_id) {
-          setEpgList([]);
-          setCurrentEpg(null);
-        }
-      }
+      await executeTuneStream(channel);
     },
-    [player, activeChannel, openOverlay, closeOverlay]
+    [activeChannel, showZappingBanner, closeZappingBanner, executeTuneStream]
   );
 
-  // Handle D-Pad Zapping (Next / Previous Channel) - Percorre TODOS os canais da categoria
-  const handleZapping = useCallback((direction: 'next' | 'prev') => {
-    const channelList = channelsRef.current.length > 0 ? channelsRef.current : channels;
-    const currentChan = activeChannelRef.current || activeChannel;
-    if (!channelList || channelList.length === 0) return;
+  // Handle D-Pad Zapping (Next / Previous Channel) - Instantâneo na UI e Debounced no Stream
+  const handleZapping = useCallback(
+    (direction: 'next' | 'prev') => {
+      // Proteção contra duplicação de eventos simultâneos (físico + espacial)
+      const now = Date.now();
+      if (now - lastZappingTimeRef.current < 200) {
+        return;
+      }
+      lastZappingTimeRef.current = now;
 
-    let currentIndex = -1;
-    if (currentChan) {
-      currentIndex = channelList.findIndex(
-        (c) =>
-          String(c.stream_id) === String(currentChan.stream_id) ||
-          Number(c.stream_id) === Number(currentChan.stream_id)
-      );
-    }
+      const channelList = channelsRef.current.length > 0 ? channelsRef.current : channels;
+      const currentChan = activeChannelRef.current || activeChannel;
+      if (!channelList || channelList.length === 0) return;
 
-    let targetIndex = 0;
-    if (currentIndex === -1) {
-      targetIndex = 0;
-    } else if (direction === 'next') {
-      targetIndex = currentIndex >= channelList.length - 1 ? 0 : currentIndex + 1;
-    } else {
-      targetIndex = currentIndex <= 0 ? channelList.length - 1 : currentIndex - 1;
-    }
+      let currentIndex = -1;
+      if (currentChan) {
+        currentIndex = channelList.findIndex(
+          (c) =>
+            String(c.stream_id) === String(currentChan.stream_id) ||
+            Number(c.stream_id) === Number(currentChan.stream_id)
+        );
+      }
 
-    const nextChan = channelList[targetIndex];
-    if (nextChan) {
-      activeChannelRef.current = nextChan;
-      tuneChannel(nextChan, true);
+      let targetIndex = 0;
+      if (currentIndex === -1) {
+        targetIndex = 0;
+      } else if (direction === 'next') {
+        targetIndex = currentIndex >= channelList.length - 1 ? 0 : currentIndex + 1;
+      } else {
+        targetIndex = currentIndex <= 0 ? channelList.length - 1 : currentIndex - 1;
+      }
+
+      const nextChan = channelList[targetIndex];
+      if (nextChan) {
+        // Salva canal anterior para CH Return
+        if (currentChan && String(currentChan.stream_id) !== String(nextChan.stream_id)) {
+          previousChannelRef.current = currentChan;
+        }
+
+        // 1. Atualização Instantânea da UI e do Mini-Banner (0ms)
+        activeChannelRef.current = nextChan;
+        setActiveChannel(nextChan);
+        showZappingBanner(3500);
+
+        // 2. Debounce suave de 320ms na stream pesada para permitir zapear rápido
+        if (tuneDebounceTimerRef.current) {
+          clearTimeout(tuneDebounceTimerRef.current);
+        }
+        tuneDebounceTimerRef.current = setTimeout(() => {
+          executeTuneStream(nextChan);
+        }, 320);
+      }
+    },
+    [channels, activeChannel, showZappingBanner, executeTuneStream]
+  );
+
+  // Escuta teclas físicas do controle remoto (CH+, CH-, PageUp, PageDown, D-pad Up/Down)
+  useEffect(() => {
+    const onChannelUp = () => {
+      if (!isDrawerOpen && !showExitDialog && !showEpgModal) {
+        handleZapping('next');
+      }
+    };
+
+    const onChannelDown = () => {
+      if (!isDrawerOpen && !showExitDialog && !showEpgModal) {
+        handleZapping('prev');
+      }
+    };
+
+    const channelUpSub = DeviceEventEmitter.addListener('onRemoteChannelUp', onChannelUp);
+    const channelDownSub = DeviceEventEmitter.addListener('onRemoteChannelDown', onChannelDown);
+
+    const keyDownSub = DeviceEventEmitter.addListener('onRemoteKeyDown', (data: { keyCode: number }) => {
+      if (isDrawerOpen || showExitDialog || showEpgModal) {
+        return;
+      }
+      const code = data?.keyCode;
+      // 19: KEYCODE_DPAD_UP, 166: KEYCODE_CHANNEL_UP, 92: KEYCODE_PAGE_UP, 87: KEYCODE_MEDIA_NEXT
+      if (code === 19 || code === 166 || code === 92 || code === 87) {
+        handleZapping('next');
+      }
+      // 20: KEYCODE_DPAD_DOWN, 167: KEYCODE_CHANNEL_DOWN, 93: KEYCODE_PAGE_DOWN, 88: KEYCODE_MEDIA_PREVIOUS
+      else if (code === 20 || code === 167 || code === 93 || code === 88) {
+        handleZapping('prev');
+      }
+    });
+
+    return () => {
+      channelUpSub.remove();
+      channelDownSub.remove();
+      keyDownSub.remove();
+    };
+  }, [isDrawerOpen, showExitDialog, showEpgModal, handleZapping]);
+
+  // CH Return: Alterna para o canal anterior
+  const handleReturnToPreviousChannel = useCallback(() => {
+    if (previousChannelRef.current) {
+      const prev = previousChannelRef.current;
+      tuneChannel(prev, true, false);
     }
-  }, [channels, activeChannel, tuneChannel]);
+  }, [tuneChannel]);
 
   // Toggle Favorite Status
   const handleToggleFavorite = async (channel: LiveChannel) => {
@@ -362,6 +474,11 @@ export default function TVLiveScreen() {
         setShowExitDialog(false);
         return true;
       }
+      // Se a programação EPG estiver aberta, fecha
+      if (showEpgModal) {
+        setShowEpgModal(false);
+        return true;
+      }
       // Se estiver no Guia de Canais e apertar Voltar, fecha o guia e volta ao overlay do vídeo
       if (isDrawerOpen) {
         setIsDrawerOpen(false);
@@ -373,6 +490,20 @@ export default function TVLiveScreen() {
         closeOverlay();
         return true;
       }
+      // Se o mini-banner de zapping estiver visível, fecha
+      if (isZappingBannerVisible) {
+        closeZappingBanner();
+        return true;
+      }
+
+      // CH Return: Duplo toque na tecla Voltar (< 550ms) alterna para o canal anterior
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 550 && previousChannelRef.current) {
+        lastBackPressRef.current = 0;
+        handleReturnToPreviousChannel();
+        return true;
+      }
+      lastBackPressRef.current = now;
 
       // Se já estiver em tela cheia e apertar Voltar, exibe diálogo para voltar ao menu principal
       setShowExitDialog(true);
@@ -381,7 +512,17 @@ export default function TVLiveScreen() {
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => backHandler.remove();
-  }, [isDrawerOpen, isOverlayOpen, showExitDialog, openOverlay, closeOverlay]);
+  }, [
+    isDrawerOpen,
+    isOverlayOpen,
+    showExitDialog,
+    isZappingBannerVisible,
+    showEpgModal,
+    openOverlay,
+    closeOverlay,
+    closeZappingBanner,
+    handleReturnToPreviousChannel,
+  ]);
 
   // Handle Category Select
   const handleCategorySelect = (cat: IptvCategory) => {
@@ -394,8 +535,7 @@ export default function TVLiveScreen() {
     setIsDrawerOpen(false);
     const currentChan = activeChannelRef.current || activeChannel;
     if (currentChan && String(currentChan.stream_id) === String(channel.stream_id)) {
-      // Já está assistindo este canal: NÃO recarrega o player de vídeo!
-      openOverlay(4500);
+      showZappingBanner(3500);
       return;
     }
     tuneChannel(channel, true);
@@ -404,6 +544,7 @@ export default function TVLiveScreen() {
   // Abre o Guia garantindo que a categoria e o canal ativo estejam selecionados
   const openChannelMenu = () => {
     closeOverlay();
+    closeZappingBanner();
     const currentChan = activeChannelRef.current || activeChannel;
     if (currentChan && currentChan.category_id && selectedCategory?.category_id !== currentChan.category_id) {
       const matchCat = categories.find((c) => String(c.category_id) === String(currentChan.category_id));
@@ -415,14 +556,39 @@ export default function TVLiveScreen() {
     setIsDrawerOpen(true);
   };
 
-  // Garante que o foco sempre retorne para o centro ao fechar a gaveta ou diálogos
+  // Abre o Modal de Programação (EPG) e garante carregamento caso necessário
+  const handleOpenEpgModal = useCallback(async () => {
+    setShowEpgModal(true);
+    if (overlayTimerRef.current) {
+      clearTimeout(overlayTimerRef.current);
+    }
+    const currentChan = activeChannelRef.current || activeChannel;
+    if (currentChan && (!epgList || epgList.length === 0)) {
+      try {
+        const fetched = await xtreamClient.getShortEpg(currentChan.stream_id);
+        if (fetched && fetched.length > 0) {
+          setEpgList(fetched);
+          setCurrentEpg(fetched[0]);
+        }
+      } catch (e) {
+        console.warn('Erro ao carregar EPG no modal:', e);
+      }
+    }
+  }, [activeChannel, epgList]);
+
+  // Garante que o foco sempre retorne para o centro ao fechar gaveta, overlay ou diálogos
   useEffect(() => {
-    if (!isDrawerOpen && !isOverlayOpen && !showExitDialog) {
-      setTimeout(() => {
+    if (!isDrawerOpen && !isOverlayOpen && !showExitDialog && !showEpgModal) {
+      const t = setTimeout(() => {
         centerFocusRef.current?.focus?.();
       }, 100);
+      return () => clearTimeout(t);
     }
-  }, [isDrawerOpen, isOverlayOpen, showExitDialog]);
+  }, [isDrawerOpen, isOverlayOpen, showExitDialog, showEpgModal]);
+
+  const activeChannelIndex = channels.findIndex(
+    (c) => String(c.stream_id) === String(activeChannel?.stream_id)
+  );
 
   return (
     <View style={styles.container}>
@@ -448,18 +614,69 @@ export default function TVLiveScreen() {
         </View>
       )}
 
-      {/* 2. Toque ou Tecla OK em Tela Cheia abre o Overlay do Player com controles */}
-      {!isLoading && !isOverlayOpen && !isDrawerOpen && !showExitDialog && (
-        <Pressable
-          ref={centerFocusRef}
-          focusable={true}
-          hasTVPreferredFocus={true}
-          onPress={() => openOverlay(6000)}
-          style={StyleSheet.absoluteFill}
-        />
+      {/* 2. Camada Espacial de Navegação para Controle Remoto em Tela Cheia */}
+      {!isLoading && !isOverlayOpen && !isDrawerOpen && !showExitDialog && !showEpgModal && (
+        <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          {/* Tecla Cima (▲) do Controle Remoto -> Canal + */}
+          <Pressable
+            ref={upFocusRef}
+            focusable={true}
+            onFocus={() => {
+              handleZapping('next');
+              setTimeout(() => {
+                centerFocusRef.current?.focus?.();
+              }, 60);
+            }}
+            style={styles.spatialUpTarget}
+          />
+
+          {/* Tecla Esquerda (◀) do Controle Remoto -> Abre Guia de Canais */}
+          <Pressable
+            ref={leftFocusRef}
+            focusable={true}
+            onFocus={() => {
+              openChannelMenu();
+            }}
+            style={styles.spatialLeftTarget}
+          />
+
+          {/* Tecla OK (●) do Controle Remoto -> Abre Overlay de Controles com foco nas pílulas */}
+          <Pressable
+            ref={centerFocusRef}
+            focusable={true}
+            hasTVPreferredFocus={true}
+            onPress={() => {
+              openOverlay(6000);
+            }}
+            style={styles.spatialCenterTarget}
+          />
+
+          {/* Tecla Direita (▶) do Controle Remoto -> Abre Controles */}
+          <Pressable
+            ref={rightFocusRef}
+            focusable={true}
+            onFocus={() => {
+              openOverlay(6000);
+            }}
+            style={styles.spatialRightTarget}
+          />
+
+          {/* Tecla Baixo (▼) do Controle Remoto -> Canal - */}
+          <Pressable
+            ref={downFocusRef}
+            focusable={true}
+            onFocus={() => {
+              handleZapping('prev');
+              setTimeout(() => {
+                centerFocusRef.current?.focus?.();
+              }, 60);
+            }}
+            style={styles.spatialDownTarget}
+          />
+        </View>
       )}
 
-      {/* 3. On-Screen Display (OSD): Overlay do Player & Gaveta de Canais */}
+      {/* 3. On-Screen Display (OSD): Overlay do Player, Gaveta de Canais & Mini-Banner de Zapping */}
       <TVLiveOSD
         isDrawerOpen={isDrawerOpen}
         onCloseDrawer={() => {
@@ -487,6 +704,17 @@ export default function TVLiveScreen() {
         contentFit={contentFit}
         onToggleContentFit={toggleContentFit}
         onResetOverlayTimer={resetOverlayTimer}
+        isZappingBannerVisible={isZappingBannerVisible}
+        channelIndex={activeChannelIndex}
+        totalChannels={channels.length}
+        previousChannel={previousChannelRef.current}
+        onReturnToPreviousChannel={handleReturnToPreviousChannel}
+        showEpgModal={showEpgModal}
+        onOpenEpgModal={handleOpenEpgModal}
+        onCloseEpgModal={() => {
+          setShowEpgModal(false);
+          openOverlay(6000);
+        }}
       />
 
       {/* 4. Modal de Confirmação de Saída para o Menu Principal */}
@@ -685,5 +913,45 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.9,
     shadowRadius: 10,
+  },
+  spatialUpTarget: {
+    position: 'absolute',
+    top: 0,
+    left: '20%',
+    right: '20%',
+    height: '24%',
+    opacity: 0,
+  },
+  spatialDownTarget: {
+    position: 'absolute',
+    bottom: 0,
+    left: '20%',
+    right: '20%',
+    height: '24%',
+    opacity: 0,
+  },
+  spatialLeftTarget: {
+    position: 'absolute',
+    top: '25%',
+    bottom: '25%',
+    left: 0,
+    width: '19%',
+    opacity: 0,
+  },
+  spatialRightTarget: {
+    position: 'absolute',
+    top: '25%',
+    bottom: '25%',
+    right: 0,
+    width: '19%',
+    opacity: 0,
+  },
+  spatialCenterTarget: {
+    position: 'absolute',
+    top: '25%',
+    bottom: '25%',
+    left: '20%',
+    right: '20%',
+    opacity: 0,
   },
 });

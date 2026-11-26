@@ -914,10 +914,6 @@ export default function TVSettingsScreen() {
           <Text style={[styles.infoValue, { color: colors.primary }]}>Create by Axion</Text>
         </View>
         <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Repositório:</Text>
-          <Text style={styles.infoValue}>github.com/luirton</Text>
-        </View>
-        <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Versão:</Text>
           <Text style={styles.infoValue}>v1.0.0 (Google TV & Android TV)</Text>
         </View>

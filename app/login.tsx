@@ -7,7 +7,7 @@ import {
   ScrollView,
   Alert,
   Pressable,
-  Linking,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
@@ -23,6 +23,8 @@ import { fetchAndParseM3u } from '../src/services/m3uParser';
 
 export default function TVLoginScreen() {
   const router = useRouter();
+  const { width, height } = useWindowDimensions();
+  const isLandscape = width >= height;
 
   const [activeTab, setActiveTab] = useState<'link' | 'xtream'>('link');
 
@@ -327,50 +329,60 @@ export default function TVLoginScreen() {
       />
 
       {/* Split Screen 2 Columns Container */}
-      <View style={styles.splitLayout}>
+      <View style={[styles.splitLayout, !isLandscape && styles.splitLayoutPortrait]}>
         {/* LEFT COLUMN: Brand, Navigation Guidance, and Author Attribution */}
-        <View style={styles.leftCol}>
-          <View style={styles.brandBox}>
-            <Image
-              source={require('../assets/icon.png')}
-              style={styles.brandEmblem}
-              contentFit="contain"
-            />
-            <Text style={styles.brandTitle}>
-              AxiPlayer<Text style={styles.brandTv}>TV</Text>
-            </Text>
-            <Text style={styles.brandSubtitle}>Streaming IPTV & VOD • Sem Trava</Text>
-          </View>
-
-          <View style={styles.instructionCard}>
-            <View style={styles.instructionHeader}>
-              <Ionicons name="game-controller-outline" size={18} color={colors.primary} />
-              <Text style={styles.instructionTitle}>Navegação no Controle Remoto</Text>
+        {isLandscape ? (
+          <View style={styles.leftCol}>
+            <View style={styles.brandBox}>
+              <Image
+                source={require('../assets/icon.png')}
+                style={styles.brandEmblem}
+                contentFit="contain"
+              />
+              <Text style={styles.brandTitle}>
+                AxiPlayer<Text style={styles.brandTv}>TV</Text>
+              </Text>
+              <Text style={styles.brandSubtitle}>Streaming IPTV & VOD • Sem Trava</Text>
             </View>
-            <Text style={styles.instructionText}>
-              • Use as setas do D-Pad para navegar entre as abas e os campos.
-            </Text>
-            <Text style={styles.instructionText}>
-              • Pressione <Text style={styles.keyBadge}>OK</Text> para abrir o teclado na tela ou confirmar a conexão.
-            </Text>
-          </View>
 
-          {/* Developer Attribution Link */}
-          <Pressable
-            focusable={true}
-            style={({ focused }: any) => [
-              styles.authorBox,
-              focused && styles.authorBoxFocused,
-            ]}
-            onPress={() => Linking.openURL('https://github.com/luirton')}
-          >
-            <Ionicons name="logo-github" size={16} color={colors.primary} />
-            <Text style={styles.authorText}>Create by Axion</Text>
-          </Pressable>
-        </View>
+            <View style={styles.instructionCard}>
+              <View style={styles.instructionHeader}>
+                <Ionicons name="game-controller-outline" size={18} color={colors.primary} />
+                <Text style={styles.instructionTitle}>Navegação no Controle Remoto</Text>
+              </View>
+              <Text style={styles.instructionText}>
+                • Use as setas do D-Pad para navegar entre as abas e os campos.
+              </Text>
+              <Text style={styles.instructionText}>
+                • Pressione <Text style={styles.keyBadge}>OK</Text> para abrir o teclado na tela ou confirmar a conexão.
+              </Text>
+            </View>
+
+            {/* Developer Attribution */}
+            <View style={styles.authorBox}>
+              <Text style={styles.authorText}>Create by Axion</Text>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.headerPortrait}>
+            <View style={styles.brandBoxPortrait}>
+              <Image
+                source={require('../assets/icon.png')}
+                style={styles.brandEmblemSmall}
+                contentFit="contain"
+              />
+              <View>
+                <Text style={styles.brandTitleSmall}>
+                  AxiPlayer<Text style={styles.brandTv}>TV</Text>
+                </Text>
+                <Text style={styles.brandSubtitleSmall}>Streaming IPTV & VOD</Text>
+              </View>
+            </View>
+          </View>
+        )}
 
         {/* RIGHT COLUMN: Tabs, Forms, and Saved Accounts */}
-        <View style={styles.rightCol}>
+        <View style={[styles.rightCol, !isLandscape && styles.rightColPortrait]}>
           {/* Tab Selector */}
           <View style={styles.tabBar}>
             <Pressable
@@ -660,6 +672,36 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
     gap: 24,
   },
+  splitLayoutPortrait: {
+    flexDirection: 'column',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  headerPortrait: {
+    width: '100%',
+    paddingBottom: 4,
+  },
+  brandBoxPortrait: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  brandEmblemSmall: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+  },
+  brandTitleSmall: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  brandSubtitleSmall: {
+    color: '#9AA4BC',
+    fontSize: 11,
+  },
 
   /* Left Column */
   leftCol: {
@@ -754,6 +796,11 @@ const styles = StyleSheet.create({
     borderColor: '#242424',
     overflow: 'hidden',
     padding: 18,
+  },
+  rightColPortrait: {
+    flex: 1,
+    width: '100%',
+    padding: 14,
   },
   tabBar: {
     flexDirection: 'row',
