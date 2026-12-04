@@ -32,6 +32,8 @@ interface TVLiveOSDProps {
   onExitToHome: () => void;
   onPreviousChannel?: () => void;
   onNextChannel?: () => void;
+  onSpatialPreviousChannel?: () => void;
+  onSpatialNextChannel?: () => void;
   onOpenDrawer?: () => void;
   isPlaying?: boolean;
   onTogglePlayPause?: () => void;
@@ -65,6 +67,8 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
   onExitToHome,
   onPreviousChannel,
   onNextChannel,
+  onSpatialPreviousChannel,
+  onSpatialNextChannel,
   onOpenDrawer,
   onResetOverlayTimer,
   channelIndex,
@@ -73,6 +77,8 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
   onOpenEpgModal,
   onCloseEpgModal,
 }) => {
+  type OverlayPillId = 'prev' | 'channels' | 'epg' | 'fav' | 'next';
+
   const [internalShowEpgModal, setInternalShowEpgModal] = useState(false);
   const isEpgVisible = externalShowEpgModal !== undefined ? externalShowEpgModal : internalShowEpgModal;
 
@@ -87,8 +93,47 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
 
   const channelsListRef = useRef<FlatList>(null);
   const categoryListRef = useRef<FlatList>(null);
-  const defaultPillRef = useRef<any>(null);
-  const lastActivePillRef = useRef<any>(null);
+
+  // Ciclo de restauração nativa de foco via transição hasTVPreferredFocus (false -> true)
+  // Necessário pois View.focus() imperativo é desativado por padrão no React Native Android
+  const [focusedPillId, setFocusedPillId] = useState<OverlayPillId>('channels');
+  const [restoreFocusPulse, setRestoreFocusPulse] = useState<boolean>(true);
+  const [spatialTrapsArmed, setSpatialTrapsArmed] = useState<boolean>(false);
+  const isRestoringRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    if (isOverlayOpen && !isDrawerOpen && !isEpgVisible) {
+      isRestoringRef.current = true;
+      setFocusedPillId('channels');
+      setSpatialTrapsArmed(false);
+      setRestoreFocusPulse(true);
+    } else {
+      setSpatialTrapsArmed(false);
+      setRestoreFocusPulse(false);
+    }
+  }, [isOverlayOpen, isDrawerOpen, isEpgVisible]);
+
+  // Fallback de segurança caso o evento onFocus seja coalescido pelo Android
+  useEffect(() => {
+    if (!isOverlayOpen || isDrawerOpen || isEpgVisible || !restoreFocusPulse) return;
+    const timer = setTimeout(() => {
+      isRestoringRef.current = false;
+      setRestoreFocusPulse(false);
+      setSpatialTrapsArmed(true);
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [isOverlayOpen, isDrawerOpen, isEpgVisible, restoreFocusPulse]);
+
+  const handlePillFocus = (pillId: OverlayPillId) => {
+    const wasRestoring = isRestoringRef.current;
+    isRestoringRef.current = false;
+    setFocusedPillId(pillId);
+    setRestoreFocusPulse(false);
+    setSpatialTrapsArmed(true);
+    if (!wasRestoring) {
+      onResetOverlayTimer?.();
+    }
+  };
 
   const activeChannelIndex = channels.findIndex(
     (c) => String(c.stream_id) === String(activeChannel?.stream_id)
@@ -353,44 +398,45 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
               {/* SEÇÃO INFERIOR: Botões / Pílulas Alinhadas */}
               <View style={styles.cardBottomSection}>
                 {/* Alvo Espacial Superior: Tecla Cima (▲) do Controle -> Canal + */}
-                <Pressable
-                  focusable={true}
-                  onFocus={() => {
-                    onNextChannel?.();
-                    onResetOverlayTimer?.();
-                    setTimeout(() => {
-                      const target = lastActivePillRef.current || defaultPillRef.current;
-                      target?.focus?.();
-                    }, 60);
-                  }}
-                  style={styles.osdSpatialUpTarget}
-                />
+                {spatialTrapsArmed && (
+                  <Pressable
+                    focusable={true}
+                    onFocus={() => {
+                      isRestoringRef.current = true;
+                      setSpatialTrapsArmed(false);
+                      setRestoreFocusPulse(true);
+                      if (onSpatialNextChannel) {
+                        onSpatialNextChannel();
+                      } else {
+                        onNextChannel?.();
+                      }
+                    }}
+                    style={styles.osdSpatialUpTarget}
+                  />
+                )}
 
                 <View style={styles.cardButtonsRow}>
                   {/* 1. Canal - */}
                   <LivePillButton
                     icon="chevron-back"
                     label="Canal -"
+                    hasPreferredFocus={restoreFocusPulse && focusedPillId === 'prev'}
+                    keepVisualFocus={focusedPillId === 'prev' && restoreFocusPulse}
+                    onFocusPill={() => handlePillFocus('prev')}
                     onPress={() => {
                       onPreviousChannel?.();
-                      onResetOverlayTimer?.();
-                    }}
-                    onFocusRef={(ref) => {
-                      lastActivePillRef.current = ref;
                     }}
                   />
 
                   {/* 2. Canais (Lista / Gaveta) */}
                   <LivePillButton
-                    buttonRef={defaultPillRef}
                     icon="list"
                     label="Canais"
-                    hasPreferredFocus={true}
+                    hasPreferredFocus={restoreFocusPulse && focusedPillId === 'channels'}
+                    keepVisualFocus={focusedPillId === 'channels' && restoreFocusPulse}
+                    onFocusPill={() => handlePillFocus('channels')}
                     onPress={() => {
                       onOpenDrawer?.();
-                    }}
-                    onFocusRef={(ref) => {
-                      lastActivePillRef.current = ref;
                     }}
                   />
 
@@ -398,11 +444,11 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                   <LivePillButton
                     icon="calendar-outline"
                     label="Programação"
+                    hasPreferredFocus={restoreFocusPulse && focusedPillId === 'epg'}
+                    keepVisualFocus={focusedPillId === 'epg' && restoreFocusPulse}
+                    onFocusPill={() => handlePillFocus('epg')}
                     onPress={() => {
                       setEpgVisible(true);
-                    }}
-                    onFocusRef={(ref) => {
-                      lastActivePillRef.current = ref;
                     }}
                   />
 
@@ -411,12 +457,12 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                     icon={isFav ? 'star' : 'star-outline'}
                     iconColor={isFav ? '#FFA000' : '#FFFFFF'}
                     label={isFav ? 'Favoritado' : 'Favoritar'}
+                    hasPreferredFocus={restoreFocusPulse && focusedPillId === 'fav'}
+                    keepVisualFocus={focusedPillId === 'fav' && restoreFocusPulse}
+                    onFocusPill={() => handlePillFocus('fav')}
                     onPress={() => {
                       if (activeChannel) onToggleFavorite(activeChannel);
                       onResetOverlayTimer?.();
-                    }}
-                    onFocusRef={(ref) => {
-                      lastActivePillRef.current = ref;
                     }}
                   />
 
@@ -424,29 +470,32 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
                   <LivePillButton
                     icon="chevron-forward"
                     label="Canal +"
+                    hasPreferredFocus={restoreFocusPulse && focusedPillId === 'next'}
+                    keepVisualFocus={focusedPillId === 'next' && restoreFocusPulse}
+                    onFocusPill={() => handlePillFocus('next')}
                     onPress={() => {
                       onNextChannel?.();
-                      onResetOverlayTimer?.();
-                    }}
-                    onFocusRef={(ref) => {
-                      lastActivePillRef.current = ref;
                     }}
                   />
                 </View>
 
                 {/* Alvo Espacial Inferior: Tecla Baixo (▼) do Controle -> Canal - */}
-                <Pressable
-                  focusable={true}
-                  onFocus={() => {
-                    onPreviousChannel?.();
-                    onResetOverlayTimer?.();
-                    setTimeout(() => {
-                      const target = lastActivePillRef.current || defaultPillRef.current;
-                      target?.focus?.();
-                    }, 60);
-                  }}
-                  style={styles.osdSpatialDownTarget}
-                />
+                {spatialTrapsArmed && (
+                  <Pressable
+                    focusable={true}
+                    onFocus={() => {
+                      isRestoringRef.current = true;
+                      setSpatialTrapsArmed(false);
+                      setRestoreFocusPulse(true);
+                      if (onSpatialPreviousChannel) {
+                        onSpatialPreviousChannel();
+                      } else {
+                        onPreviousChannel?.();
+                      }
+                    }}
+                    style={styles.osdSpatialDownTarget}
+                  />
+                )}
               </View>
             </View>
 
@@ -561,60 +610,50 @@ export const TVLiveOSD: React.FC<TVLiveOSDProps> = ({
 
 // Botão Pílula Inferior (Canais, Programação, Favoritar - Imagem 1)
 function LivePillButton({
-  buttonRef,
   icon,
   iconColor,
   label,
   hasPreferredFocus,
+  keepVisualFocus,
   onPress,
-  onFocusRef,
+  onFocusPill,
 }: {
-  buttonRef?: React.Ref<any>;
   icon: keyof typeof Ionicons.glyphMap;
   iconColor?: string;
   label: string;
   hasPreferredFocus?: boolean;
+  keepVisualFocus?: boolean;
   onPress: () => void;
-  onFocusRef?: (ref: any) => void;
+  onFocusPill?: () => void;
 }) {
   const [isFocused, setIsFocused] = useState(false);
-  const internalRef = useRef<any>(null);
-
-  const setCombinedRef = (node: any) => {
-    internalRef.current = node;
-    if (typeof buttonRef === 'function') {
-      buttonRef(node);
-    } else if (buttonRef && 'current' in buttonRef) {
-      (buttonRef as any).current = node;
-    }
-  };
+  const showFocused = isFocused || Boolean(keepVisualFocus);
 
   return (
     <Pressable
-      ref={setCombinedRef}
       focusable={true}
       hasTVPreferredFocus={hasPreferredFocus}
       onFocus={() => {
         setIsFocused(true);
-        onFocusRef?.(internalRef.current);
+        onFocusPill?.();
       }}
       onBlur={() => setIsFocused(false)}
       onPress={onPress}
       style={[
         styles.overlayPillBtn,
-        isFocused && styles.overlayPillBtnFocused,
+        showFocused && styles.overlayPillBtnFocused,
       ]}
     >
       <Ionicons
         name={icon}
         size={18}
-        color={isFocused ? '#000000' : iconColor || '#FFFFFF'}
+        color={showFocused ? '#000000' : iconColor || '#FFFFFF'}
         style={{ marginRight: 8 }}
       />
       <Text
         style={[
           styles.overlayPillBtnText,
-          isFocused && styles.overlayPillBtnTextFocused,
+          showFocused && styles.overlayPillBtnTextFocused,
         ]}
       >
         {label}
@@ -1201,19 +1240,19 @@ const styles = StyleSheet.create({
   },
   osdSpatialUpTarget: {
     position: 'absolute',
-    top: -50,
+    top: -28,
     left: 0,
     right: 0,
-    height: 48,
-    opacity: 0,
+    height: 24,
+    backgroundColor: 'transparent',
   },
   osdSpatialDownTarget: {
     position: 'absolute',
-    bottom: -40,
+    bottom: -28,
     left: 0,
     right: 0,
-    height: 38,
-    opacity: 0,
+    height: 24,
+    backgroundColor: 'transparent',
   },
 
   // EPG Modal Styles

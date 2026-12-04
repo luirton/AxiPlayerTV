@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { xtreamClient } from '../../src/services/xtreamClient';
 import { storage } from '../../src/services/storage';
 import { colors } from '../../src/theme/colors';
@@ -20,6 +20,8 @@ import { TVLiveOSD } from '../../src/components/tv/TVLiveOSD';
 
 export default function TVLiveScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const isLiveRoute = !pathname || pathname.includes('/live');
 
   // Categories & Channels State
   const [categories, setCategories] = useState<IptvCategory[]>([]);
@@ -45,21 +47,24 @@ export default function TVLiveScreen() {
 
   // Timers and Refs
   const overlayTimerRef = useRef<any>(null);
-  const zappingTimerRef = useRef<any>(null);
   const tuneDebounceTimerRef = useRef<any>(null);
-  const zappingLockRef = useRef(false);
   const lastZappingTimeRef = useRef<number>(0);
+  const lastHardwareZapTimeRef = useRef<number>(0);
+  const lastZapSourceRef = useRef<'hardware' | 'spatial' | 'button'>('button');
+  const fallbackTriedStreamIdRef = useRef<string | null>(null);
+  const uiBlockedRef = useRef<boolean>(true);
+  const streamUrlRef = useRef<string>('');
   const previousChannelRef = useRef<LiveChannel | null>(null);
   const lastBackPressRef = useRef<number>(0);
   const activeChannelRef = useRef<LiveChannel | null>(null);
   const channelsRef = useRef<LiveChannel[]>([]);
 
-  // Spatial Focus Refs
-  const centerFocusRef = useRef<any>(null);
-  const upFocusRef = useRef<any>(null);
-  const downFocusRef = useRef<any>(null);
-  const leftFocusRef = useRef<any>(null);
-  const rightFocusRef = useRef<any>(null);
+  // Ciclo nativo de restauração de foco em tela cheia (hasTVPreferredFocus: false -> true)
+  const [fullscreenRestorePulse, setFullscreenRestorePulse] = useState<boolean>(true);
+  const [fullscreenTrapsArmed, setFullscreenTrapsArmed] = useState<boolean>(false);
+
+  uiBlockedRef.current = isLoading || isDrawerOpen || showExitDialog || showEpgModal || !isLiveRoute;
+  streamUrlRef.current = streamUrl;
 
   useEffect(() => {
     activeChannelRef.current = activeChannel;
@@ -69,22 +74,21 @@ export default function TVLiveScreen() {
     channelsRef.current = channels;
   }, [channels]);
 
-  // Initialize expo-video player
+  // Initialize expo-video player (useVideoPlayer já gerencia replaceAsync quando streamUrl muda)
   const player = useVideoPlayer(streamUrl || null, (p) => {
     p.loop = false;
   });
 
-  // Efeito dedicado para garantir reprodução automática assim que streamUrl e player estiverem disponíveis
+  // Garante reprodução automática e fallback único (.m3u8 <-> .ts) sem recarregar a stream em duplicidade
   useEffect(() => {
     if (!player || !streamUrl) return;
 
     let isSubscribed = true;
     try {
-      player.replace(streamUrl);
       player.play();
       setIsPlaying(true);
     } catch (e) {
-      console.warn('Erro ao carregar stream no player:', e);
+      console.warn('Erro ao iniciar reprodução no player:', e);
     }
 
     const sub = player.addListener('statusChange', ({ status, error }: any) => {
@@ -95,12 +99,16 @@ export default function TVLiveScreen() {
           setIsPlaying(true);
         } catch (err) {}
       } else if (status === 'error') {
-        console.warn('Falha no stream do canal ao vivo, acionando fallback de formato:', error);
-        setStreamUrl((prev) => {
-          if (prev.endsWith('.m3u8')) return prev.replace('.m3u8', '.ts');
-          if (prev.endsWith('.ts')) return prev.replace('.ts', '.m3u8');
-          return prev;
-        });
+        const currentId = String(activeChannelRef.current?.stream_id || '');
+        if (currentId && fallbackTriedStreamIdRef.current !== currentId) {
+          fallbackTriedStreamIdRef.current = currentId;
+          console.warn('Falha no stream do canal ao vivo, acionando fallback único de formato:', error);
+          setStreamUrl((prev) => {
+            if (prev.endsWith('.m3u8')) return prev.replace('.m3u8', '.ts');
+            if (prev.endsWith('.ts')) return prev.replace('.ts', '.m3u8');
+            return prev;
+          });
+        }
       }
     });
 
@@ -268,21 +276,23 @@ export default function TVLiveScreen() {
 
   // Executa o carregamento da stream e EPG no player de vídeo
   const executeTuneStream = useCallback(
-    async (channel: LiveChannel) => {
+    async (channel: LiveChannel, forceReload: boolean = false) => {
       try {
+        fallbackTriedStreamIdRef.current = null;
         const settings = await storage.getSettings().catch(() => null);
         const ext = settings?.streamFormat === 'ts' ? 'ts' : 'm3u8';
         const url = xtreamClient.getLiveStreamUrl(channel.stream_id, ext);
-        setStreamUrl(url);
 
-        if (player) {
+        if (forceReload && url === streamUrlRef.current && player) {
           try {
-            player.replace(url);
+            player.replaceAsync(url).catch(() => {});
             player.play();
             setIsPlaying(true);
           } catch (e) {
-            console.warn('Error replacing player stream:', e);
+            console.warn('Error forcing stream reload:', e);
           }
+        } else {
+          setStreamUrl(url);
         }
 
         storage.saveLastLiveChannel(channel);
@@ -290,7 +300,7 @@ export default function TVLiveScreen() {
         // Fetch EPG in background
         try {
           const fetchedEpg = await xtreamClient.getShortEpg(channel.stream_id);
-          if (activeChannelRef.current?.stream_id === channel.stream_id) {
+          if (String(activeChannelRef.current?.stream_id) === String(channel.stream_id)) {
             setEpgList(fetchedEpg || []);
             if (fetchedEpg && fetchedEpg.length > 0) {
               setCurrentEpg(fetchedEpg[0]);
@@ -299,7 +309,7 @@ export default function TVLiveScreen() {
             }
           }
         } catch {
-          if (activeChannelRef.current?.stream_id === channel.stream_id) {
+          if (String(activeChannelRef.current?.stream_id) === String(channel.stream_id)) {
             setEpgList([]);
             setCurrentEpg(null);
           }
@@ -318,7 +328,7 @@ export default function TVLiveScreen() {
         clearTimeout(tuneDebounceTimerRef.current);
       }
 
-      const currentChan = activeChannelRef.current || activeChannel;
+      const currentChan = activeChannelRef.current;
       const isSameChannel = currentChan && String(currentChan.stream_id) === String(channel.stream_id);
 
       if (isSameChannel && !forceReload) {
@@ -328,9 +338,11 @@ export default function TVLiveScreen() {
         return;
       }
 
-      // Salva canal anterior para CH Return
+      // Salva canal anterior para CH Return e limpa EPG antigo para não exibir programa do canal anterior
       if (currentChan && String(currentChan.stream_id) !== String(channel.stream_id)) {
         previousChannelRef.current = currentChan;
+        setCurrentEpg(null);
+        setEpgList([]);
       }
 
       activeChannelRef.current = channel;
@@ -342,23 +354,44 @@ export default function TVLiveScreen() {
         closeZappingBanner();
       }
 
-      await executeTuneStream(channel);
+      await executeTuneStream(channel, forceReload);
     },
-    [activeChannel, showZappingBanner, closeZappingBanner, executeTuneStream]
+    [showZappingBanner, closeZappingBanner, executeTuneStream]
   );
 
   // Handle D-Pad Zapping (Next / Previous Channel) - Instantâneo na UI e Debounced no Stream
   const handleZapping = useCallback(
-    (direction: 'next' | 'prev') => {
-      // Proteção contra duplicação de eventos simultâneos (físico + espacial)
+    (direction: 'next' | 'prev', source: 'hardware' | 'spatial' | 'button' = 'button') => {
       const now = Date.now();
-      if (now - lastZappingTimeRef.current < 200) {
+
+      // Deduplicação inteligente entre evento nativo do controle (hardware) e foco espacial (spatial):
+      // Se o evento físico da tecla já trocou o canal, ignora o evento espacial gerado pelo mesmo toque
+      if (source === 'spatial' && now - lastHardwareZapTimeRef.current < 800) {
         return;
       }
-      lastZappingTimeRef.current = now;
+      if (
+        source === 'hardware' &&
+        lastZapSourceRef.current === 'spatial' &&
+        now - lastZappingTimeRef.current < 240
+      ) {
+        lastHardwareZapTimeRef.current = now;
+        lastZapSourceRef.current = 'hardware';
+        return;
+      }
 
-      const channelList = channelsRef.current.length > 0 ? channelsRef.current : channels;
-      const currentChan = activeChannelRef.current || activeChannel;
+      // Intervalo curto (130ms) para permitir trocas rápidas e contínuas sem engolir cliques seguidos
+      if (now - lastZappingTimeRef.current < 130) {
+        return;
+      }
+
+      lastZappingTimeRef.current = now;
+      lastZapSourceRef.current = source;
+      if (source === 'hardware') {
+        lastHardwareZapTimeRef.current = now;
+      }
+
+      const channelList = channelsRef.current;
+      const currentChan = activeChannelRef.current;
       if (!channelList || channelList.length === 0) return;
 
       let currentIndex = -1;
@@ -381,39 +414,41 @@ export default function TVLiveScreen() {
 
       const nextChan = channelList[targetIndex];
       if (nextChan) {
-        // Salva canal anterior para CH Return
+        // Salva canal anterior para CH Return e limpa EPG antigo imediatamente
         if (currentChan && String(currentChan.stream_id) !== String(nextChan.stream_id)) {
           previousChannelRef.current = currentChan;
+          setCurrentEpg(null);
+          setEpgList([]);
         }
 
-        // 1. Atualização Instantânea da UI e do Mini-Banner (0ms)
+        // 1. Atualização Instantânea da UI e do Guia Inferior (0ms)
         activeChannelRef.current = nextChan;
         setActiveChannel(nextChan);
         showZappingBanner(3500);
 
-        // 2. Debounce suave de 320ms na stream pesada para permitir zapear rápido
+        // 2. Debounce suave de 280ms na stream pesada para permitir zapear vários canais seguidos sem travar
         if (tuneDebounceTimerRef.current) {
           clearTimeout(tuneDebounceTimerRef.current);
         }
         tuneDebounceTimerRef.current = setTimeout(() => {
           executeTuneStream(nextChan);
-        }, 320);
+        }, 280);
       }
     },
-    [channels, activeChannel, showZappingBanner, executeTuneStream]
+    [showZappingBanner, executeTuneStream]
   );
 
   // Escuta teclas físicas do controle remoto (CH+, CH-, PageUp, PageDown, D-pad Up/Down)
   useEffect(() => {
     const onChannelUp = () => {
-      if (!isDrawerOpen && !showExitDialog && !showEpgModal) {
-        handleZapping('next');
+      if (!uiBlockedRef.current) {
+        handleZapping('next', 'hardware');
       }
     };
 
     const onChannelDown = () => {
-      if (!isDrawerOpen && !showExitDialog && !showEpgModal) {
-        handleZapping('prev');
+      if (!uiBlockedRef.current) {
+        handleZapping('prev', 'hardware');
       }
     };
 
@@ -421,17 +456,17 @@ export default function TVLiveScreen() {
     const channelDownSub = DeviceEventEmitter.addListener('onRemoteChannelDown', onChannelDown);
 
     const keyDownSub = DeviceEventEmitter.addListener('onRemoteKeyDown', (data: { keyCode: number }) => {
-      if (isDrawerOpen || showExitDialog || showEpgModal) {
+      if (uiBlockedRef.current) {
         return;
       }
       const code = data?.keyCode;
       // 19: KEYCODE_DPAD_UP, 166: KEYCODE_CHANNEL_UP, 92: KEYCODE_PAGE_UP, 87: KEYCODE_MEDIA_NEXT
       if (code === 19 || code === 166 || code === 92 || code === 87) {
-        handleZapping('next');
+        handleZapping('next', 'hardware');
       }
       // 20: KEYCODE_DPAD_DOWN, 167: KEYCODE_CHANNEL_DOWN, 93: KEYCODE_PAGE_DOWN, 88: KEYCODE_MEDIA_PREVIOUS
       else if (code === 20 || code === 167 || code === 93 || code === 88) {
-        handleZapping('prev');
+        handleZapping('prev', 'hardware');
       }
     });
 
@@ -440,7 +475,7 @@ export default function TVLiveScreen() {
       channelDownSub.remove();
       keyDownSub.remove();
     };
-  }, [isDrawerOpen, showExitDialog, showEpgModal, handleZapping]);
+  }, [handleZapping]);
 
   // CH Return: Alterna para o canal anterior
   const handleReturnToPreviousChannel = useCallback(() => {
@@ -576,15 +611,27 @@ export default function TVLiveScreen() {
     }
   }, [activeChannel, epgList]);
 
-  // Garante que o foco sempre retorne para o centro ao fechar gaveta, overlay ou diálogos
+  // Garante que o foco em tela cheia sempre retorne ao centro via transição hasTVPreferredFocus (false -> true)
+  const isFullscreenClean = !isLoading && !isDrawerOpen && !isOverlayOpen && !showExitDialog && !showEpgModal;
+
   useEffect(() => {
-    if (!isDrawerOpen && !isOverlayOpen && !showExitDialog && !showEpgModal) {
-      const t = setTimeout(() => {
-        centerFocusRef.current?.focus?.();
-      }, 100);
-      return () => clearTimeout(t);
+    if (isFullscreenClean) {
+      setFullscreenTrapsArmed(false);
+      setFullscreenRestorePulse(true);
+    } else {
+      setFullscreenTrapsArmed(false);
+      setFullscreenRestorePulse(false);
     }
-  }, [isDrawerOpen, isOverlayOpen, showExitDialog, showEpgModal]);
+  }, [isFullscreenClean]);
+
+  useEffect(() => {
+    if (!isFullscreenClean || !fullscreenRestorePulse) return;
+    const t = setTimeout(() => {
+      setFullscreenRestorePulse(false);
+      setFullscreenTrapsArmed(true);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [isFullscreenClean, fullscreenRestorePulse]);
 
   const activeChannelIndex = channels.findIndex(
     (c) => String(c.stream_id) === String(activeChannel?.stream_id)
@@ -615,36 +662,40 @@ export default function TVLiveScreen() {
       )}
 
       {/* 2. Camada Espacial de Navegação para Controle Remoto em Tela Cheia */}
-      {!isLoading && !isOverlayOpen && !isDrawerOpen && !showExitDialog && !showEpgModal && (
+      {isFullscreenClean && (
         <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
           {/* Tecla Cima (▲) do Controle Remoto -> Canal + */}
-          <Pressable
-            ref={upFocusRef}
-            focusable={true}
-            onFocus={() => {
-              handleZapping('next');
-              setTimeout(() => {
-                centerFocusRef.current?.focus?.();
-              }, 60);
-            }}
-            style={styles.spatialUpTarget}
-          />
+          {fullscreenTrapsArmed && (
+            <Pressable
+              focusable={true}
+              onFocus={() => {
+                setFullscreenTrapsArmed(false);
+                setFullscreenRestorePulse(true);
+                handleZapping('next', 'spatial');
+              }}
+              style={styles.spatialUpTarget}
+            />
+          )}
 
           {/* Tecla Esquerda (◀) do Controle Remoto -> Abre Guia de Canais */}
-          <Pressable
-            ref={leftFocusRef}
-            focusable={true}
-            onFocus={() => {
-              openChannelMenu();
-            }}
-            style={styles.spatialLeftTarget}
-          />
+          {fullscreenTrapsArmed && (
+            <Pressable
+              focusable={true}
+              onFocus={() => {
+                openChannelMenu();
+              }}
+              style={styles.spatialLeftTarget}
+            />
+          )}
 
           {/* Tecla OK (●) do Controle Remoto -> Abre Overlay de Controles com foco nas pílulas */}
           <Pressable
-            ref={centerFocusRef}
             focusable={true}
-            hasTVPreferredFocus={true}
+            hasTVPreferredFocus={fullscreenRestorePulse}
+            onFocus={() => {
+              setFullscreenRestorePulse(false);
+              setFullscreenTrapsArmed(true);
+            }}
             onPress={() => {
               openOverlay(6000);
             }}
@@ -652,27 +703,28 @@ export default function TVLiveScreen() {
           />
 
           {/* Tecla Direita (▶) do Controle Remoto -> Abre Controles */}
-          <Pressable
-            ref={rightFocusRef}
-            focusable={true}
-            onFocus={() => {
-              openOverlay(6000);
-            }}
-            style={styles.spatialRightTarget}
-          />
+          {fullscreenTrapsArmed && (
+            <Pressable
+              focusable={true}
+              onFocus={() => {
+                openOverlay(6000);
+              }}
+              style={styles.spatialRightTarget}
+            />
+          )}
 
           {/* Tecla Baixo (▼) do Controle Remoto -> Canal - */}
-          <Pressable
-            ref={downFocusRef}
-            focusable={true}
-            onFocus={() => {
-              handleZapping('prev');
-              setTimeout(() => {
-                centerFocusRef.current?.focus?.();
-              }, 60);
-            }}
-            style={styles.spatialDownTarget}
-          />
+          {fullscreenTrapsArmed && (
+            <Pressable
+              focusable={true}
+              onFocus={() => {
+                setFullscreenTrapsArmed(false);
+                setFullscreenRestorePulse(true);
+                handleZapping('prev', 'spatial');
+              }}
+              style={styles.spatialDownTarget}
+            />
+          )}
         </View>
       )}
 
@@ -696,8 +748,10 @@ export default function TVLiveScreen() {
         currentEpg={currentEpg}
         epgList={epgList}
         onExitToHome={() => router.replace('/(tv)/home')}
-        onPreviousChannel={() => handleZapping('prev')}
-        onNextChannel={() => handleZapping('next')}
+        onPreviousChannel={() => handleZapping('prev', 'button')}
+        onNextChannel={() => handleZapping('next', 'button')}
+        onSpatialPreviousChannel={() => handleZapping('prev', 'spatial')}
+        onSpatialNextChannel={() => handleZapping('next', 'spatial')}
         onOpenDrawer={openChannelMenu}
         isPlaying={isPlaying}
         onTogglePlayPause={togglePlayPause}
@@ -920,7 +974,7 @@ const styles = StyleSheet.create({
     left: '20%',
     right: '20%',
     height: '24%',
-    opacity: 0,
+    backgroundColor: 'transparent',
   },
   spatialDownTarget: {
     position: 'absolute',
@@ -928,7 +982,7 @@ const styles = StyleSheet.create({
     left: '20%',
     right: '20%',
     height: '24%',
-    opacity: 0,
+    backgroundColor: 'transparent',
   },
   spatialLeftTarget: {
     position: 'absolute',
@@ -936,7 +990,7 @@ const styles = StyleSheet.create({
     bottom: '25%',
     left: 0,
     width: '19%',
-    opacity: 0,
+    backgroundColor: 'transparent',
   },
   spatialRightTarget: {
     position: 'absolute',
@@ -944,7 +998,7 @@ const styles = StyleSheet.create({
     bottom: '25%',
     right: 0,
     width: '19%',
-    opacity: 0,
+    backgroundColor: 'transparent',
   },
   spatialCenterTarget: {
     position: 'absolute',
@@ -952,6 +1006,6 @@ const styles = StyleSheet.create({
     bottom: '25%',
     left: '20%',
     right: '20%',
-    opacity: 0,
+    backgroundColor: 'transparent',
   },
 });

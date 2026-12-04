@@ -73,15 +73,14 @@ const withAndroidTV = (config) => {
 
   private fun emitJsRemoteEvent(eventName: String, keyCode: Int) {
     try {
-      val reactContext = reactNativeHost.reactInstanceManager.currentReactContext
+      val reactContext = reactHost?.currentReactContext
+        ?: runCatching { reactNativeHost.reactInstanceManager.currentReactContext }.getOrNull()
       if (reactContext != null && reactContext.hasActiveReactInstance()) {
         val params = com.facebook.react.bridge.Arguments.createMap()
         params.putInt("keyCode", keyCode)
-        reactContext
-          .getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-          .emit(eventName, params)
+        reactContext.emitDeviceEvent(eventName, params)
       }
-    } catch (_: Exception) {}
+    } catch (_: Throwable) {}
   }
 `;
       // Insere antes do último fecha-chaves da classe
