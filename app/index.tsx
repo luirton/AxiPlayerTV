@@ -3,8 +3,8 @@ import { View, StyleSheet, Text, Animated, Easing, ActivityIndicator, Pressable 
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { storage } from '../src/services/storage';
+import { backendApi } from '../src/services/backendApi';
 
 // Prevenção segura do auto-hide no boot inicial (com tratamento para não travar no Expo Go)
 try {
@@ -29,13 +29,11 @@ export default function TVSplashScreen() {
   };
 
   useEffect(() => {
-    // Garante que o splash nativo oculte sem travar a interface
     SplashScreen.hideAsync().catch(() => {});
     const hideTimer = setTimeout(() => {
       SplashScreen.hideAsync().catch(() => {});
     }, 150);
 
-    // 1. Entrance animation
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
@@ -55,38 +53,83 @@ export default function TVSplashScreen() {
 
     async function initTVApp() {
       try {
-        // [MODO TESTE / EXPO GO]:
-        // Ao testar no Expo Go, prioriza redirecionar para a tela de login/digitar URL,
-        // permitindo testar a inserção de novas URLs/credenciais diretamente.
-        const isExpoGo =
-          Constants.appOwnership === 'expo' ||
-          Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
-          (Constants.executionEnvironment as string) === 'storeClient';
+        if (isMounted) setStatusText('Verificando sua conta...');
 
-        if (isExpoGo) {
-          if (isMounted) setStatusText('Modo Teste (Expo Go): Abrindo tela de URL...');
-          setTimeout(() => {
-            if (!isMounted || navigatedRef.current) return;
-            navigatedRef.current = true;
-            router.replace('/login');
-          }, 350);
-          return;
+        const [savedUser, sessionToken, currentActive] = await Promise.all([
+          storage.getAuthUser(),
+          backendApi.getSessionToken(),
+          storage.getActiveProfile(),
+        ]);
+
+        let resolvedActive = currentActive;
+
+        // Se houver sessão na nuvem, sincroniza as listas salvas na conta do usuário
+        if (sessionToken) {
+          if (isMounted) {
+            setStatusText(
+              savedUser
+                ? `Sincronizando listas de @${savedUser.username}...`
+                : 'Sincronizando catálogo na nuvem...'
+            );
+          }
+
+          const cloudSession = await Promise.race([
+            backendApi.fetchAuthenticatedAccountSession(),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200)),
+          ]).catch(() => null);
+
+          if (cloudSession) {
+            if (cloudSession.user) {
+              await storage.setAuthUser(cloudSession.user);
+            }
+            if (cloudSession.accounts.length > 0) {
+              await storage.saveAccounts(cloudSession.accounts);
+              const stillExists =
+                resolvedActive &&
+                cloudSession.accounts.some(
+                  (a) =>
+                    a.id === resolvedActive?.id ||
+                    (a.cloudAccountId && a.cloudAccountId === resolvedActive?.cloudAccountId)
+                );
+
+              if (!stillExists) {
+                resolvedActive = cloudSession.accounts[0];
+                await storage.setActiveAccount(resolvedActive);
+              } else if (resolvedActive) {
+                const matched = cloudSession.accounts.find(
+                  (a) =>
+                    a.id === resolvedActive?.id ||
+                    (a.cloudAccountId && a.cloudAccountId === resolvedActive?.cloudAccountId)
+                );
+                if (matched) {
+                  resolvedActive = matched;
+                  await storage.setActiveAccount(matched);
+                }
+              }
+            }
+          }
+        } else if (resolvedActive) {
+          if (isMounted) setStatusText('Conectando catálogo...');
+          const reloadDays = await storage.getPlaylistReloadDays().catch(() => 3);
+          await Promise.race([
+            backendApi.ensureSessionForAccount(resolvedActive, reloadDays),
+            new Promise((resolve) => setTimeout(resolve, 2500)),
+          ]).catch(() => {});
         }
 
-        if (isMounted) setStatusText('Verificando perfil...');
-        const active = await storage.getActiveProfile();
-
-        if (isMounted) setStatusText(active ? 'Carregando lista IPTV...' : 'Iniciando...');
+        if (isMounted) {
+          setStatusText(resolvedActive ? 'Carregando lista IPTV...' : 'Abrindo acesso...');
+        }
 
         setTimeout(() => {
           if (!isMounted || navigatedRef.current) return;
           navigatedRef.current = true;
-          if (active) {
+          if (resolvedActive) {
             router.replace('/(tv)/home');
           } else {
             router.replace('/login');
           }
-        }, 400);
+        }, 350);
       } catch (err) {
         console.warn('Erro na inicialização da TV:', err);
         if (isMounted && !navigatedRef.current) {
@@ -102,7 +145,7 @@ export default function TVSplashScreen() {
       isMounted = false;
       clearTimeout(hideTimer);
     };
-  }, [router]);
+  }, [router, fadeAnim, scaleAnim]);
 
   return (
     <Pressable
@@ -110,7 +153,6 @@ export default function TVSplashScreen() {
       onPress={navigateToLogin}
       focusable={true}
     >
-      {/* Imagem do Novo Splash Screen Oficial (Tamanho amplo e nítido) */}
       <Animated.View
         style={[
           styles.contentBox,
@@ -127,14 +169,12 @@ export default function TVSplashScreen() {
           transition={250}
         />
 
-        {/* Loading Spinner e Status */}
         <View style={styles.loaderContainer}>
           <ActivityIndicator size="small" color="#CCCCCC" />
           <Text style={styles.statusText}>{statusText}</Text>
         </View>
       </Animated.View>
 
-      {/* Footer attribution */}
       <View style={styles.footerBox}>
         <Text style={styles.footerText}>Axi Player TV • Create by Axion</Text>
       </View>

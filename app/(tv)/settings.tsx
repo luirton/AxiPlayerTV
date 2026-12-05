@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   Alert,
   ScrollView,
@@ -15,6 +16,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { FocusableButton } from '../../src/components/tv/FocusableButton';
 import { storage } from '../../src/services/storage';
 import { xtreamClient, XtreamClient } from '../../src/services/xtreamClient';
+import { backendApi } from '../../src/services/backendApi';
+import { parseIptvLink } from '../../src/services/linkParser';
+import { fetchAndParseM3u } from '../../src/services/m3uParser';
+import { AxiAuthUser, SavedAccount } from '../../src/types/iptv';
 import { colors } from '../../src/theme/colors';
 
 interface SettingsCardTileProps {
@@ -324,11 +329,39 @@ function getExpiryColor(expDate?: string | number | null, isLoading?: boolean): 
 
 export default function TVSettingsScreen() {
   const router = useRouter();
+  const [authUser, setAuthUser] = useState<AxiAuthUser | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+  const [unifiedMode, setUnifiedMode] = useState<boolean>(true);
   const [profile, setProfile] = useState<any>(null);
   const [expDate, setExpDate] = useState<string | null>(null);
   const [isLoadingExp, setIsLoadingExp] = useState<boolean>(false);
   const [settings, setSettings] = useState<any>(null);
   const [isReloadingList, setIsReloadingList] = useState<boolean>(false);
+
+  // Add Playlist Modal State (incluir lista sem desconectar)
+  const [addPlaylistModalVisible, setAddPlaylistModalVisible] = useState<boolean>(false);
+  const [addTab, setAddTab] = useState<'link' | 'xtream'>('link');
+  const [newListName, setNewListName] = useState('');
+  const [newLinkUrl, setNewLinkUrl] = useState('');
+  const [newServerUrl, setNewServerUrl] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [isAddingPlaylist, setIsAddingPlaylist] = useState(false);
+  const [focusedModalField, setFocusedModalField] = useState<string | null>(null);
+
+  // Link Cloud Account Modal State (se entrou sem login anteriormente)
+  const [accountModalVisible, setAccountModalVisible] = useState<boolean>(false);
+  const [accountModalTab, setAccountModalTab] = useState<'login' | 'register'>('register');
+  const [cloudUsername, setCloudUsername] = useState('');
+  const [cloudPassword, setCloudPassword] = useState('');
+  const [cloudDisplayName, setCloudDisplayName] = useState('');
+  const [isSavingCloudAuth, setIsSavingCloudAuth] = useState(false);
+
+  // Focus states for saved playlists list
+  const [focusedSavedAcc, setFocusedSavedAcc] = useState<string | null>(null);
+  const [focusedDeleteAcc, setFocusedDeleteAcc] = useState<string | null>(null);
+  const [focusedToggleAcc, setFocusedToggleAcc] = useState<string | null>(null);
+  const [focusedUnifiedToggle, setFocusedUnifiedToggle] = useState<boolean>(false);
 
   // Lists Data
   const [favChannels, setFavChannels] = useState<any[]>([]);
@@ -354,7 +387,22 @@ export default function TVSettingsScreen() {
   }, []);
 
   const loadSettings = async () => {
-    const [active, currentSettings, channels, movies, series, list, later, progress] = await Promise.all([
+    const [
+      storedUser,
+      accountsList,
+      unified,
+      active,
+      currentSettings,
+      channels,
+      movies,
+      series,
+      list,
+      later,
+      progress,
+    ] = await Promise.all([
+      storage.getAuthUser(),
+      storage.getAccounts(),
+      backendApi.getUnifiedMode().catch(() => true),
       storage.getActiveProfile(),
       storage.getSettings(),
       storage.getFavoriteChannels(),
@@ -364,7 +412,25 @@ export default function TVSettingsScreen() {
       storage.getWatchLater(),
       storage.getAllWatchProgress(),
     ]);
+    setAuthUser(storedUser);
+    setSavedAccounts(accountsList || []);
+    setUnifiedMode(unified);
     setProfile(active);
+
+    // Sincroniza listas da conta em segundo plano
+    backendApi
+      .fetchAuthenticatedAccountSession()
+      .then(async (session) => {
+        if (session?.user) {
+          setAuthUser(session.user);
+          await storage.setAuthUser(session.user);
+        }
+        if (session?.accounts && session.accounts.length > 0) {
+          setSavedAccounts(session.accounts);
+          await storage.saveAccounts(session.accounts);
+        }
+      })
+      .catch(() => {});
     if (active?.expDate) {
       setExpDate(active.expDate);
     }
@@ -422,6 +488,11 @@ export default function TVSettingsScreen() {
     try {
       xtreamClient.setCredentials(profile.serverUrl, profile.username, profile.password);
       await XtreamClient.clearPersistentCache();
+
+      // Dispara ressincronização completa dos servidores ativos no Supabase via Vercel
+      await backendApi.forceSyncReload(true).catch((e) => {
+        console.warn('Aviso ao forçar sync na nuvem:', e);
+      });
 
       // Atualiza também os dados da conta / expiração
       try {
@@ -491,17 +562,330 @@ export default function TVSettingsScreen() {
     );
   };
 
-  const handleLogout = async () => {
+  const handleSwitchActivePlaylist = async (target: SavedAccount) => {
+    try {
+      await storage.setActiveAccount(target);
+      setProfile(target);
+      setExpDate(target.expDate || null);
+      xtreamClient.setCredentials(target.serverUrl, target.username, target.password || '');
+      await XtreamClient.clearPersistentCache().catch(() => {});
+      if (target.cloudAccountId) {
+        await backendApi.setPrimaryCloudAccount(target.cloudAccountId).catch(() => {});
+      }
+      Alert.alert(
+        'Lista Ativada',
+        `A lista "${target.name}" agora é a sua lista principal ativa.`
+      );
+    } catch {
+      Alert.alert('Erro', 'Não foi possível alternar para esta lista.');
+    }
+  };
+
+  const handleToggleUnifiedInSettings = async () => {
+    const nextVal = !unifiedMode;
+    setUnifiedMode(nextVal);
+    await backendApi.updateMultiServerSettings({ unifiedMode: nextVal }).catch(() => {});
+  };
+
+  const handleToggleAccountUnifiedInSettings = async (item: SavedAccount) => {
+    const nextEnabled = item.isEnabledInUnified === false;
+    const updatedItem: SavedAccount = { ...item, isEnabledInUnified: nextEnabled };
+    await storage.saveAccount(updatedItem);
+    const refreshed = await storage.getAccounts();
+    setSavedAccounts(refreshed);
+    if (item.cloudAccountId) {
+      await backendApi
+        .updateMultiServerSettings({ accountId: item.cloudAccountId, isEnabled: nextEnabled })
+        .catch(() => {});
+    }
+  };
+
+  const handleDeleteSavedPlaylist = (item: SavedAccount) => {
+    if (savedAccounts.length <= 1) {
+      Alert.alert(
+        'Única Lista Ativa',
+        'Adicione outra lista antes de remover esta, ou use "Sair da Conta" no final da página.'
+      );
+      return;
+    }
+
     Alert.alert(
-      'Sair da Conta',
-      'Tem certeza que deseja desconectar este perfil de TV?',
+      'Remover Lista IPTV',
+      `Deseja remover a lista "${item.name}" da sua conta?`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Desconectar',
+          text: 'Remover',
           style: 'destructive',
           onPress: async () => {
-            await storage.clearActiveProfile();
+            if (item.cloudAccountId) {
+              await backendApi.removeCloudAccount(item.cloudAccountId).catch(() => {});
+            }
+            await storage.removeAccount(item.id);
+            const remaining = await storage.getAccounts();
+            setSavedAccounts(remaining);
+
+            if (profile?.id === item.id && remaining.length > 0) {
+              const nextActive = remaining[0];
+              await storage.setActiveAccount(nextActive);
+              setProfile(nextActive);
+              setExpDate(nextActive.expDate || null);
+              xtreamClient.setCredentials(nextActive.serverUrl, nextActive.username, nextActive.password || '');
+              await XtreamClient.clearPersistentCache().catch(() => {});
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleSaveNewPlaylistInSettings = async () => {
+    if (addTab === 'link' && !newLinkUrl.trim()) {
+      Alert.alert('Link Obrigatório', 'Cole ou digite o link da nova lista.');
+      return;
+    }
+    if (addTab === 'xtream' && (!newServerUrl.trim() || !newUsername.trim() || !newPassword.trim())) {
+      Alert.alert('Campos Obrigatórios', 'Informe URL do Servidor, Usuário e Senha da lista.');
+      return;
+    }
+
+    setIsAddingPlaylist(true);
+    try {
+      let createdAccount: SavedAccount | null = null;
+      let cloudPayload: any = {};
+
+      if (addTab === 'link') {
+        const parsed = parseIptvLink(newLinkUrl.trim());
+        if (parsed.username && parsed.password && parsed.serverUrl) {
+          let srv = parsed.serverUrl;
+          let auth;
+          try {
+            const client = new XtreamClient(srv, parsed.username, parsed.password);
+            auth = await client.authenticate();
+          } catch {
+            if (srv.includes(':80')) {
+              srv = srv.replace(':80', '');
+              const clientAlt = new XtreamClient(srv, parsed.username, parsed.password);
+              auth = await clientAlt.authenticate();
+            } else {
+              throw new Error('Não foi possível autenticar este link no servidor IPTV.');
+            }
+          }
+
+          createdAccount = {
+            id: `${parsed.username}@${srv}`,
+            name: newListName.trim() || auth.user_info.username || 'Nova Lista TV',
+            serverUrl: srv,
+            username: parsed.username,
+            password: parsed.password,
+            isEnabledInUnified: true,
+            createdAt: Date.now(),
+            lastLogin: Date.now(),
+            expDate: auth.user_info?.exp_date || null,
+            status: auth.user_info?.status || 'Active',
+            maxConnections: auth.user_info?.max_connections,
+          };
+          cloudPayload = {
+            link: newLinkUrl.trim(),
+            serverUrl: srv,
+            username: parsed.username,
+            password: parsed.password,
+            expDate: createdAccount.expDate,
+            status: createdAccount.status,
+          };
+        } else {
+          const m3uDirect = await fetchAndParseM3u(newLinkUrl.trim(), 20000);
+          if (m3uDirect.channels.length === 0 && m3uDirect.movies.length === 0) {
+            throw new Error('Nenhum canal ou filme encontrado neste link.');
+          }
+          const accUser = parsed.username || 'm3u_user';
+          const accSrv = parsed.serverUrl || newLinkUrl.trim();
+          createdAccount = {
+            id: `${accUser}@${accSrv}`,
+            name: newListName.trim() || 'Lista M3U TV',
+            serverUrl: accSrv,
+            username: accUser,
+            password: parsed.password || '',
+            isM3u: true,
+            m3uUrl: newLinkUrl.trim(),
+            isEnabledInUnified: true,
+            createdAt: Date.now(),
+            lastLogin: Date.now(),
+          };
+          cloudPayload = { link: newLinkUrl.trim() };
+        }
+      } else {
+        let cleanUrl = newServerUrl.trim();
+        if (cleanUrl.startsWith('https://') && (cleanUrl.includes(':80/') || cleanUrl.endsWith(':80'))) {
+          cleanUrl = cleanUrl.replace('https://', 'http://');
+        }
+        let client = new XtreamClient(cleanUrl, newUsername.trim(), newPassword.trim());
+        let auth;
+        try {
+          auth = await client.authenticate();
+        } catch (err: any) {
+          if (cleanUrl.includes(':80')) {
+            const alt = cleanUrl.replace(':80', '');
+            client = new XtreamClient(alt, newUsername.trim(), newPassword.trim());
+            auth = await client.authenticate();
+          } else {
+            throw err;
+          }
+        }
+        const finalSrv = client.getServerUrl();
+        createdAccount = {
+          id: `${newUsername.trim()}@${finalSrv}`,
+          name: newListName.trim() || auth.user_info.username || 'Nova Lista TV',
+          serverUrl: finalSrv,
+          username: newUsername.trim(),
+          password: newPassword.trim(),
+          isEnabledInUnified: true,
+          createdAt: Date.now(),
+          lastLogin: Date.now(),
+          expDate: auth.user_info?.exp_date || null,
+          status: auth.user_info?.status || 'Active',
+          maxConnections: auth.user_info?.max_connections,
+        };
+        cloudPayload = {
+          serverUrl: finalSrv,
+          username: newUsername.trim(),
+          password: newPassword.trim(),
+          expDate: createdAccount.expDate,
+          status: createdAccount.status,
+        };
+      }
+
+      if (createdAccount) {
+        await storage.saveAccount(createdAccount);
+        await storage.setActiveAccount(createdAccount);
+        xtreamClient.setCredentials(
+          createdAccount.serverUrl,
+          createdAccount.username,
+          createdAccount.password || ''
+        );
+        await XtreamClient.clearPersistentCache().catch(() => {});
+
+        try {
+          const reloadDays = await storage.getPlaylistReloadDays().catch(() => 3);
+          const cloudRes = await backendApi.connectAccount({
+            ...cloudPayload,
+            profileName: createdAccount.name,
+            reloadDays,
+            clientVerified: true,
+            makePrimary: true,
+          });
+          if (cloudRes?.account?.id) {
+            createdAccount = {
+              ...createdAccount,
+              cloudAccountId: cloudRes.account.id,
+              isEnabledInUnified: true,
+              priority: 1,
+            };
+            await storage.saveAccount(createdAccount);
+            await storage.setActiveAccount(createdAccount);
+          }
+        } catch (e) {
+          console.warn('Aviso ao sincronizar nova lista na nuvem:', e);
+        }
+
+        const refreshed = await storage.getAccounts();
+        setSavedAccounts(refreshed);
+        setProfile(createdAccount);
+        setExpDate(createdAccount.expDate || null);
+
+        setNewListName('');
+        setNewLinkUrl('');
+        setNewServerUrl('');
+        setNewUsername('');
+        setNewPassword('');
+        setAddPlaylistModalVisible(false);
+
+        Alert.alert(
+          'Lista Incluída com Sucesso!',
+          `A lista "${createdAccount.name}" foi salva na sua conta e já está pronta para uso.`
+        );
+      }
+    } catch (err: any) {
+      Alert.alert('Erro ao Incluir Lista', err?.message || 'Verifique os dados da lista e tente novamente.');
+    } finally {
+      setIsAddingPlaylist(false);
+    }
+  };
+
+  const handleSaveCloudAccountModal = async () => {
+    if (!cloudUsername.trim() || !cloudPassword) {
+      Alert.alert('Campos Obrigatórios', 'Informe Login e Senha.');
+      return;
+    }
+    setIsSavingCloudAuth(true);
+    try {
+      const res = await backendApi.authenticateUserAccount({
+        action: accountModalTab,
+        username: cloudUsername.trim(),
+        password: cloudPassword,
+        displayName: cloudDisplayName.trim() || cloudUsername.trim(),
+      });
+      await storage.setAuthUser(res.user);
+      setAuthUser(res.user);
+
+      // Se a conta na nuvem já tinha listas, mescla/atualiza; se não tinha e o aparelho já tem listas locais, envia as locais para a conta!
+      if (res.accounts.length > 0) {
+        await storage.saveAccounts(res.accounts);
+        setSavedAccounts(res.accounts);
+        const primary = res.accounts[0];
+        await storage.setActiveAccount(primary);
+        setProfile(primary);
+        xtreamClient.setCredentials(primary.serverUrl, primary.username, primary.password || '');
+      } else if (savedAccounts.length > 0) {
+        const reloadDays = await storage.getPlaylistReloadDays().catch(() => 3);
+        for (const acc of savedAccounts) {
+          await backendApi
+            .connectAccount({
+              link: acc.isM3u ? acc.m3uUrl : undefined,
+              serverUrl: acc.serverUrl,
+              username: acc.username,
+              password: acc.password || '',
+              profileName: acc.name,
+              reloadDays,
+              clientVerified: true,
+              expDate: acc.expDate,
+              status: acc.status,
+              makePrimary: profile?.id === acc.id,
+            })
+            .catch(() => {});
+        }
+        const refreshedSession = await backendApi.fetchAuthenticatedAccountSession().catch(() => null);
+        if (refreshedSession?.accounts?.length) {
+          await storage.saveAccounts(refreshedSession.accounts);
+          setSavedAccounts(refreshedSession.accounts);
+        }
+      }
+
+      setCloudPassword('');
+      setAccountModalVisible(false);
+      Alert.alert(
+        'Conta Conectada!',
+        `Suas listas agora ficam guardadas automaticamente no login @${res.user.username}.`
+      );
+    } catch (err: any) {
+      Alert.alert('Falha na Conta', err?.message || 'Não foi possível autenticar.');
+    } finally {
+      setIsSavingCloudAuth(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    Alert.alert(
+      authUser ? `Sair da Conta (@${authUser.username})` : 'Sair da Conta',
+      'Suas listas continuarão salvas no seu Login e Senha na nuvem para quando quiser entrar novamente. Deseja sair desta TV?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Sair da Conta',
+          style: 'destructive',
+          onPress: async () => {
+            await backendApi.logoutCloudSession();
+            await storage.clearFullUserSession();
             router.replace('/login');
           },
         },
@@ -870,26 +1254,207 @@ export default function TVSettingsScreen() {
         </View>
       </View>
 
-      {/* Profile Card */}
+      {/* Conta na Nuvem & Gerenciador de Listas IPTV (Sem precisar desconectar) */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>👤 PERFIL ATIVO</Text>
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Nome:</Text>
-          <Text style={styles.infoValue}>{profile?.name || 'Servidor TV'}</Text>
+        <View style={styles.playlistManagerTopRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>🔐 CONTA & MINHAS LISTAS IPTV SALVAS</Text>
+            <Text style={styles.sectionSubtitle}>
+              {authUser
+                ? `Logado como @${authUser.username} • Adicione ou troque de lista abaixo sem precisar desconectar:`
+                : 'Crie ou entre com um Login e Senha para guardar suas listas na nuvem e nunca perdê-las:'}
+            </Text>
+          </View>
+
+          <View style={styles.playlistManagerHeaderBtns}>
+            {!authUser && (
+              <FocusableButton
+                label="Vincular Login e Senha"
+                icon="person-add-outline"
+                variant="secondary"
+                onPress={() => setAccountModalVisible(true)}
+              />
+            )}
+            <FocusableButton
+              label="+ Incluir Nova Lista"
+              icon="add-circle-outline"
+              variant="primary"
+              onPress={() => setAddPlaylistModalVisible(true)}
+            />
+          </View>
         </View>
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Servidor:</Text>
-          <Text style={styles.infoValue}>{profile?.serverUrl || 'Não informado'}</Text>
+
+        {savedAccounts.length > 1 && (
+          <Pressable
+            focusable={true}
+            onFocus={() => setFocusedUnifiedToggle(true)}
+            onBlur={() => setFocusedUnifiedToggle(false)}
+            onPress={handleToggleUnifiedInSettings}
+            style={[
+              styles.settingsUnifiedBanner,
+              unifiedMode && styles.settingsUnifiedBannerActive,
+              focusedUnifiedToggle && styles.settingsUnifiedBannerFocused,
+            ]}
+          >
+            <Ionicons
+              name={unifiedMode ? 'layers' : 'layers-outline'}
+              size={20}
+              color={focusedUnifiedToggle ? '#070A12' : unifiedMode ? '#00E5FF' : '#9AA4BC'}
+            />
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.settingsUnifiedTitle,
+                  focusedUnifiedToggle && { color: '#070A12' },
+                ]}
+              >
+                {unifiedMode
+                  ? 'Catálogo Multi-Servidor Unificado: ATIVO'
+                  : 'Catálogo Multi-Servidor Unificado: DESATIVADO'}
+              </Text>
+              <Text
+                style={[
+                  styles.settingsUnifiedSub,
+                  focusedUnifiedToggle && { color: '#1E293B' },
+                ]}
+              >
+                {unifiedMode
+                  ? 'Juntando canais, filmes e versões de todas as listas marcadas abaixo'
+                  : 'Exibindo apenas a lista principal selecionada'}
+              </Text>
+            </View>
+          </Pressable>
+        )}
+
+        <View style={styles.savedPlaylistsList}>
+          {savedAccounts.map((acc) => {
+            const isCurrentActive =
+              profile?.id === acc.id ||
+              (acc.cloudAccountId && profile?.cloudAccountId === acc.cloudAccountId);
+            const isFocusedRow = focusedSavedAcc === acc.id;
+            const isDelFocused = focusedDeleteAcc === acc.id;
+            const isTogFocused = focusedToggleAcc === acc.id;
+            const isEnabledUnified = acc.isEnabledInUnified !== false;
+
+            return (
+              <View key={acc.id} style={styles.savedPlaylistRow}>
+                {savedAccounts.length > 1 && unifiedMode && (
+                  <Pressable
+                    focusable={true}
+                    onFocus={() => setFocusedToggleAcc(acc.id)}
+                    onBlur={() => setFocusedToggleAcc(null)}
+                    onPress={() => handleToggleAccountUnifiedInSettings(acc)}
+                    style={[
+                      styles.settingsUnifiedCheckBtn,
+                      isEnabledUnified && styles.settingsUnifiedCheckBtnOn,
+                      isTogFocused && styles.settingsUnifiedCheckBtnFocused,
+                    ]}
+                  >
+                    <Ionicons
+                      name={isEnabledUnified ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={18}
+                      color={isTogFocused ? '#070A12' : isEnabledUnified ? '#00E5FF' : '#8A92A6'}
+                    />
+                  </Pressable>
+                )}
+
+                <Pressable
+                  focusable={true}
+                  onFocus={() => setFocusedSavedAcc(acc.id)}
+                  onBlur={() => setFocusedSavedAcc(null)}
+                  onPress={() => {
+                    if (!isCurrentActive) {
+                      handleSwitchActivePlaylist(acc);
+                    }
+                  }}
+                  style={[
+                    styles.savedPlaylistCard,
+                    isCurrentActive && styles.savedPlaylistCardActive,
+                    isFocusedRow && styles.savedPlaylistCardFocused,
+                  ]}
+                >
+                  <Ionicons
+                    name={isCurrentActive ? 'checkmark-circle' : 'tv-outline'}
+                    size={22}
+                    color={
+                      isFocusedRow
+                        ? '#000000'
+                        : isCurrentActive
+                        ? '#4CD964'
+                        : '#9AA4BC'
+                    }
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.savedPlaylistName,
+                        isFocusedRow && { color: '#000000', fontWeight: '900' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {acc.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.savedPlaylistMeta,
+                        isFocusedRow && { color: '#333333' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {acc.username} • {acc.serverUrl}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.savedPlaylistBadge,
+                      isCurrentActive && styles.savedPlaylistBadgeActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.savedPlaylistBadgeText,
+                        isCurrentActive && { color: '#070A12', fontWeight: '900' },
+                      ]}
+                    >
+                      {isCurrentActive ? 'PRINCIPAL ATIVA' : 'Tornar Principal'}
+                    </Text>
+                  </View>
+                </Pressable>
+
+                <Pressable
+                  focusable={true}
+                  onFocus={() => setFocusedDeleteAcc(acc.id)}
+                  onBlur={() => setFocusedDeleteAcc(null)}
+                  onPress={() => handleDeleteSavedPlaylist(acc)}
+                  style={[
+                    styles.savedPlaylistDelBtn,
+                    isDelFocused && styles.savedPlaylistDelBtnFocused,
+                  ]}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={18}
+                    color={isDelFocused ? '#FFFFFF' : '#FF4D4F'}
+                  />
+                </Pressable>
+              </View>
+            );
+          })}
         </View>
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Status:</Text>
-          <Text style={[styles.infoValue, { color: '#4CD964' }]}>Conectado e Autorizado</Text>
-        </View>
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Validade:</Text>
-          <Text style={[styles.infoValue, { color: getExpiryColor(expDate, isLoadingExp) }]}>
-            {formatExpirationDate(expDate, isLoadingExp)}
-          </Text>
+
+        {/* Detalhes da Lista Principal Ativa */}
+        <View style={styles.activeProfileMetaBox}>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Lista Principal:</Text>
+            <Text style={styles.infoValue}>{profile?.name || 'Servidor TV'}</Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Validade do Servidor:</Text>
+            <Text style={[styles.infoValue, { color: getExpiryColor(expDate, isLoadingExp) }]}>
+              {formatExpirationDate(expDate, isLoadingExp)}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -931,7 +1496,7 @@ export default function TVSettingsScreen() {
             style={styles.btnSpacing}
           />
           <FocusableButton
-            label="Desconectar Servidor"
+            label={authUser ? `Sair da Conta (@${authUser.username})` : 'Sair da Conta'}
             icon="log-out-outline"
             variant="danger"
             onPress={handleLogout}
@@ -939,6 +1504,244 @@ export default function TVSettingsScreen() {
           />
         </View>
       </View>
+
+      {/* Modal: Incluir Nova Lista IPTV sem Desconectar */}
+      <Modal
+        visible={addPlaylistModalVisible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setAddPlaylistModalVisible(false)}
+      >
+        <View style={styles.tvModalOverlay}>
+          <View style={[styles.tvModalContent, { maxWidth: 760 }]}>
+            <View style={styles.tvModalHeader}>
+              <View style={styles.tvModalHeaderTitleBox}>
+                <Ionicons name="add-circle" size={26} color="#00E5FF" />
+                <Text style={styles.tvModalTitle}>Incluir Nova Lista IPTV</Text>
+              </View>
+              <ModalCloseButton onPress={() => setAddPlaylistModalVisible(false)} />
+            </View>
+
+            <View style={styles.modalLegalNotice}>
+              <Ionicons name="warning-outline" size={16} color="#F5A623" />
+              <Text style={styles.modalLegalNoticeText}>
+                Não fornecemos listas ou canais. IPTV pirata é ilegal e não nos responsabilizamos pelas listas inseridas nem pelo uso do aplicativo.
+              </Text>
+            </View>
+
+            <View style={styles.tvTabsRow}>
+              <ModalTabButton
+                tabLabel="Link da Lista (M3U / Curto)"
+                isActive={addTab === 'link'}
+                onPress={() => setAddTab('link')}
+              />
+              <ModalTabButton
+                tabLabel="Servidor / Usuário"
+                isActive={addTab === 'xtream'}
+                onPress={() => setAddTab('xtream')}
+              />
+            </View>
+
+            <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 10, paddingBottom: 8 }}>
+              <Text style={styles.modalFieldLabel}>Nome da Lista (opcional)</Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  focusedModalField === 'new_name' && styles.modalInputFocused,
+                ]}
+                value={newListName}
+                onChangeText={setNewListName}
+                placeholder="Ex: Lista Reserva / Servidor 2"
+                placeholderTextColor="#5E6982"
+                onFocus={() => setFocusedModalField('new_name')}
+                onBlur={() => setFocusedModalField(null)}
+              />
+
+              {addTab === 'link' ? (
+                <>
+                  <Text style={styles.modalFieldLabel}>Link da Lista (M3U / HLS / Link Curto)</Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      { minHeight: 54, textAlignVertical: 'top' },
+                      focusedModalField === 'new_link' && styles.modalInputFocused,
+                    ]}
+                    value={newLinkUrl}
+                    onChangeText={setNewLinkUrl}
+                    placeholder="http://servidor.com/get.php?username=..."
+                    placeholderTextColor="#5E6982"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    multiline
+                    onFocus={() => setFocusedModalField('new_link')}
+                    onBlur={() => setFocusedModalField(null)}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text style={styles.modalFieldLabel}>URL do Servidor / DNS</Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      focusedModalField === 'new_srv' && styles.modalInputFocused,
+                    ]}
+                    value={newServerUrl}
+                    onChangeText={setNewServerUrl}
+                    placeholder="http://servidor.com:8080"
+                    placeholderTextColor="#5E6982"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    onFocus={() => setFocusedModalField('new_srv')}
+                    onBlur={() => setFocusedModalField(null)}
+                  />
+
+                  <View style={{ flexDirection: 'row', gap: 12 }}>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.modalFieldLabel}>Usuário</Text>
+                      <TextInput
+                        style={[
+                          styles.modalInput,
+                          focusedModalField === 'new_user' && styles.modalInputFocused,
+                        ]}
+                        value={newUsername}
+                        onChangeText={setNewUsername}
+                        placeholder="Usuário"
+                        placeholderTextColor="#5E6982"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        onFocus={() => setFocusedModalField('new_user')}
+                        onBlur={() => setFocusedModalField(null)}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.modalFieldLabel}>Senha</Text>
+                      <TextInput
+                        style={[
+                          styles.modalInput,
+                          focusedModalField === 'new_pass' && styles.modalInputFocused,
+                        ]}
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                        placeholder="Senha"
+                        placeholderTextColor="#5E6982"
+                        secureTextEntry
+                        onFocus={() => setFocusedModalField('new_pass')}
+                        onBlur={() => setFocusedModalField(null)}
+                      />
+                    </View>
+                  </View>
+                </>
+              )}
+
+              <FocusableButton
+                label={isAddingPlaylist ? 'Validando e Salvando...' : 'Salvar Lista na Conta'}
+                icon="save-outline"
+                variant="primary"
+                onPress={handleSaveNewPlaylistInSettings}
+                style={{ marginTop: 8 }}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal: Vincular / Entrar com Login e Senha na Nuvem */}
+      <Modal
+        visible={accountModalVisible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setAccountModalVisible(false)}
+      >
+        <View style={styles.tvModalOverlay}>
+          <View style={[styles.tvModalContent, { maxWidth: 640 }]}>
+            <View style={styles.tvModalHeader}>
+              <View style={styles.tvModalHeaderTitleBox}>
+                <Ionicons name="cloud-done" size={26} color="#00E5FF" />
+                <Text style={styles.tvModalTitle}>Login e Senha na Nuvem</Text>
+              </View>
+              <ModalCloseButton onPress={() => setAccountModalVisible(false)} />
+            </View>
+
+            <View style={styles.tvTabsRow}>
+              <ModalTabButton
+                tabLabel="Criar Novo Login"
+                isActive={accountModalTab === 'register'}
+                onPress={() => setAccountModalTab('register')}
+              />
+              <ModalTabButton
+                tabLabel="Já Tenho Conta"
+                isActive={accountModalTab === 'login'}
+                onPress={() => setAccountModalTab('login')}
+              />
+            </View>
+
+            <View style={{ gap: 10 }}>
+              {accountModalTab === 'register' && (
+                <>
+                  <Text style={styles.modalFieldLabel}>Seu Nome (opcional)</Text>
+                  <TextInput
+                    style={[
+                      styles.modalInput,
+                      focusedModalField === 'c_disp' && styles.modalInputFocused,
+                    ]}
+                    value={cloudDisplayName}
+                    onChangeText={setCloudDisplayName}
+                    placeholder="Ex: Minha TV"
+                    placeholderTextColor="#5E6982"
+                    onFocus={() => setFocusedModalField('c_disp')}
+                    onBlur={() => setFocusedModalField(null)}
+                  />
+                </>
+              )}
+
+              <Text style={styles.modalFieldLabel}>Login de Acesso</Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  focusedModalField === 'c_user' && styles.modalInputFocused,
+                ]}
+                value={cloudUsername}
+                onChangeText={setCloudUsername}
+                placeholder="Ex: meu.login"
+                placeholderTextColor="#5E6982"
+                autoCapitalize="none"
+                autoCorrect={false}
+                onFocus={() => setFocusedModalField('c_user')}
+                onBlur={() => setFocusedModalField(null)}
+              />
+
+              <Text style={styles.modalFieldLabel}>Senha</Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  focusedModalField === 'c_pass' && styles.modalInputFocused,
+                ]}
+                value={cloudPassword}
+                onChangeText={setCloudPassword}
+                placeholder="Mínimo 4 caracteres"
+                placeholderTextColor="#5E6982"
+                secureTextEntry
+                onFocus={() => setFocusedModalField('c_pass')}
+                onBlur={() => setFocusedModalField(null)}
+              />
+
+              <FocusableButton
+                label={
+                  isSavingCloudAuth
+                    ? 'Conectando...'
+                    : accountModalTab === 'register'
+                    ? 'Criar Conta e Guardar Minhas Listas'
+                    : 'Entrar e Sincronizar Listas'
+                }
+                icon="checkmark-circle-outline"
+                variant="primary"
+                onPress={handleSaveCloudAccountModal}
+                style={{ marginTop: 8 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
       {/* Modal: Gerenciador de Listas & Coleções */}
       <Modal
         visible={listManagerVisible}
@@ -1579,5 +2382,179 @@ const styles = StyleSheet.create({
   tvEmptyDesc: {
     color: '#8E99AF',
     fontSize: 13,
+  },
+  playlistManagerTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 16,
+    marginBottom: 8,
+  },
+  playlistManagerHeaderBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  settingsUnifiedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#161B26',
+    borderWidth: 1.5,
+    borderColor: '#2A3448',
+    marginBottom: 12,
+  },
+  settingsUnifiedBannerActive: {
+    borderColor: 'rgba(0, 229, 255, 0.5)',
+    backgroundColor: 'rgba(0, 229, 255, 0.08)',
+  },
+  settingsUnifiedBannerFocused: {
+    backgroundColor: '#00E5FF',
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.02 }],
+  },
+  settingsUnifiedTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  settingsUnifiedSub: {
+    color: '#9AA4BC',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  savedPlaylistsList: {
+    gap: 8,
+    marginTop: 4,
+  },
+  savedPlaylistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  settingsUnifiedCheckBtn: {
+    width: 42,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: '#181C24',
+    borderWidth: 1.5,
+    borderColor: '#2A3448',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  settingsUnifiedCheckBtnOn: {
+    borderColor: 'rgba(0, 229, 255, 0.45)',
+    backgroundColor: 'rgba(0, 229, 255, 0.1)',
+  },
+  settingsUnifiedCheckBtnFocused: {
+    backgroundColor: '#00E5FF',
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.08 }],
+  },
+  savedPlaylistCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#1C1C1E',
+    borderWidth: 1.5,
+    borderColor: '#2A2A2A',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  savedPlaylistCardActive: {
+    borderColor: 'rgba(76, 217, 100, 0.5)',
+    backgroundColor: 'rgba(76, 217, 100, 0.06)',
+  },
+  savedPlaylistCardFocused: {
+    backgroundColor: colors.focusGray,
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.02 }],
+  },
+  savedPlaylistName: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  savedPlaylistMeta: {
+    color: '#8A92A6',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  savedPlaylistBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: '#262932',
+  },
+  savedPlaylistBadgeActive: {
+    backgroundColor: '#4CD964',
+  },
+  savedPlaylistBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  savedPlaylistDelBtn: {
+    width: 42,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 77, 79, 0.12)',
+    borderWidth: 1.5,
+    borderColor: '#4A2022',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  savedPlaylistDelBtnFocused: {
+    backgroundColor: '#FF4D4F',
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.08 }],
+  },
+  activeProfileMetaBox: {
+    marginTop: 14,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#1B2338',
+  },
+  modalLegalNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(245, 166, 35, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 166, 35, 0.35)',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  modalLegalNoticeText: {
+    color: '#E2E8F0',
+    fontSize: 11.5,
+    lineHeight: 16,
+    flex: 1,
+  },
+  modalFieldLabel: {
+    color: '#C8D0E0',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  modalInput: {
+    backgroundColor: '#1C1C1E',
+    borderWidth: 1.5,
+    borderColor: '#2A2A2A',
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: '#FFFFFF',
+    fontSize: 14,
+  },
+  modalInputFocused: {
+    borderColor: '#FFFFFF',
+    backgroundColor: '#262626',
   },
 });

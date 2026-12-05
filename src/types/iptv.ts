@@ -142,8 +142,18 @@ export interface EpgProgram {
   stop_timestamp: number;
 }
 
+export interface AxiAuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
 export interface SavedAccount {
   id: string;
+  cloudAccountId?: string;
+  serverId?: string;
+  priority?: number;
+  isEnabledInUnified?: boolean;
   name: string;
   serverUrl: string;
   username: string;

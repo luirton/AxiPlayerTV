@@ -13,7 +13,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { FocusableCard } from '../../src/components/tv/FocusableCard';
 import { TVBackButton } from '../../src/components/tv/TVBackButton';
 import { TVMovieDetailsModal } from '../../src/components/tv/TVMovieDetailsModal';
-import { xtreamClient } from '../../src/services/xtreamClient';
+import { xtreamClient, XtreamClient } from '../../src/services/xtreamClient';
+import { backendApi } from '../../src/services/backendApi';
 import { colors } from '../../src/theme/colors';
 import { VodStream } from '../../src/types/iptv';
 
@@ -66,6 +67,45 @@ export default function TVSearchScreen() {
 
     setIsSearching(true);
     try {
+      // 1. Busca instantânea SQL (pg_trgm) Multi-Servidor no Supabase via Vercel
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        try {
+          const cloudRes = await backendApi.searchCatalog(searchTerm);
+          const totalCloud =
+            (cloudRes.channels?.length || 0) +
+            (cloudRes.movies?.length || 0) +
+            (cloudRes.series?.length || 0);
+
+          if (totalCloud > 0) {
+            const mappedLive = (cloudRes.channels || []).map((item: any) => {
+              if (item.direct_source) {
+                XtreamClient.registerDirectStream('live', item.stream_id, item.direct_source);
+              }
+              return { ...item, type: 'live' };
+            });
+            const mappedVod = (cloudRes.movies || []).map((item: any) => {
+              if (item.direct_source) {
+                XtreamClient.registerDirectStream('movie', item.stream_id, item.direct_source);
+              }
+              return { ...item, type: 'movie' };
+            });
+            const mappedSeries = (cloudRes.series || []).map((item: any) => ({
+              ...item,
+              type: 'series',
+              stream_id: item.series_id,
+              stream_icon: item.cover || item.stream_icon,
+            }));
+
+            setResults([...mappedLive, ...mappedVod, ...mappedSeries]);
+            return;
+          }
+        } catch (cloudSearchErr) {
+          console.warn('[Search] Fallback local ativado:', cloudSearchErr);
+        }
+      }
+
+      // 2. Fallback local direto
       const [liveList, vodList, seriesList] = await Promise.all([
         xtreamClient.getLiveStreams().catch(() => []),
         xtreamClient.getVodStreams().catch(() => []),

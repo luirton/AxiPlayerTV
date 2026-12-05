@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { backendApi } from './backendApi';
 
 export interface EnrichedMetadata {
   imdbId?: string | null;
@@ -174,6 +175,18 @@ export async function enrichMediaMetadata(
   }
 
   let enriched: EnrichedMetadata | null = null;
+
+  // 2.5 Consulta Cache Global compartilhado no Supabase via App Back na Vercel
+  try {
+    const cloudMeta = await backendApi.enrichMetadata(rawTitle, type);
+    if (cloudMeta && (cloudMeta.poster || cloudMeta.plot || cloudMeta.backdrop)) {
+      memoryCache.set(cacheKey, cloudMeta);
+      AsyncStorage.setItem(cacheKey, JSON.stringify(cloudMeta)).catch(() => {});
+      return cloudMeta;
+    }
+  } catch {
+    // Segue silenciosamente para fallback local
+  }
 
   try {
     // ETAPA 1: Busca no IMDb (índice global com suporte a títulos em português)

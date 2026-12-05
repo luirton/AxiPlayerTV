@@ -433,3 +433,30 @@ axi-player-tv/
   * **Correção da Tecla Voltar (Back):**
     * Pressionar Voltar enquanto a barra de zapping estiver visível agora apenas fecha a barra, mantendo a reprodução contínua em tela cheia (adicionado `return true;`), sem reabrir a gaveta.
   * Compilação TypeScript validada com **0 erros** (`npx tsc --noEmit`).
+
+
+### Sessão: 04 de Dezembro de 2026
+* **Arquitetura em Nuvem (Supabase PostgreSQL + Vercel Fluid Compute) & Catálogo Multi-Servidor Unificado:**
+  * **Banco de Dados no Supabase (`axi-player-tv-db`, `sa-east-1` São Paulo):**
+    * Provisionamento completo de 13 tabelas no PostgreSQL com extensões `pgcrypto` e `pg_trgm`, índices compostos/trigram e políticas RLS (`app_internal.is_trusted_backend()`).
+    * Modelagem deduplicada por servidor (`iptv_servers`) com suporte nativo a múltiplas contas simultâneas por TV (`tv_profiles` + `user_iptv_accounts` com `is_enabled` e `priority`).
+    * Divisão inteligente entre `categories`, `live_channels`, `vod_movies`, `series` + `series_episodes`, `epg_programs`, `media_metadata_cache` (cache global compartilhado) e estado sincronizado do usuário (`user_favorites`, `user_watch_progress`, `user_collections`).
+  * **App Back na Vercel (`backend/` → `https://axi-player-tv-api.vercel.app`, `gru1` São Paulo):**
+    * Motores dedicados em Node.js Fluid Compute: `linkResolverEngine` (com resolução de links curtos), `m3uStreamEngine` (streaming linha a linha separando Canais, Filmes e Séries/Episódios `SxxExx`), `xtreamSyncEngine`, `versionsEngine` (failover entre categorias e entre servidores), `metadataEngine` e `epgEngine`.
+    * Modo Híbrido Anti-Bloqueio (`/api/v1/sync/push-batch`) para sincronizar via IP residencial caso algum painel IPTV bloqueie IPs de data center.
+  * **Integração Exclusiva no `axi-player-tv`:**
+    * Criação de `src/services/backendApi.ts` e adaptação Cloud-First com fallback automático em `xtreamClient.ts`, `iptvVersions.ts`, `metadataEnricher.ts` e `storage.ts`.
+    * Controles D-Pad na tela de Login (`app/login.tsx`) para ativar/desativar o **Catálogo Multi-Servidor Unificado** e selecionar quais servidores entram no retorno combinado.
+    * Isolamento completo da pasta `backend/` no `tsconfig.json`, `metro.config.js` e `.easignore`, mantendo compilação TypeScript com **0 erros**.
+* **Melhorias de Identidade Nativa, Aviso Legal, Login Pessoal na Nuvem e Menu Limpo:**
+  * **Ícone de Instalação & Banner 16:9 Android TV (`assets/`, `app.json`, `withAndroidTV.js`, `.easignore`):**
+    * Substituído o `icon.png` com borda branca e o antigo ícone laranja preso na pasta `android/` pelos novos ícones metálicos prateados em fundo escuro (`icon.png`, `android-icon-foreground.png`, `favicon.png`) e banner panorâmico oficial `tv_banner.png` (`640x360`, 16:9) injetado automaticamente via `android:banner="@drawable/tv_banner"` no `withAndroidTV.js`.
+    * Atualizado `.easignore` ignorando `/android` e `/ios` para garantir prebuild limpo no EAS Build, além de regeneração nativa local concluída.
+  * **Aviso Legal na Tela de Inclusão de Lista (`app/login.tsx` e `settings.tsx`):**
+    * Substituído o card "Navegação no Controle Remoto" pelo **Aviso Legal Importante**, esclarecendo que o Axi Player TV não fornece, vende ou indica listas, que IPTV pirata é ilegal e que não há responsabilidade pelo uso indevido pelo usuário.
+  * **Login e Senha Pessoal na Nuvem & Gerenciamento sem Desconectar (`public.app_users`, `/api/v1/auth/user`, `app/login.tsx`, `app/(tv)/settings.tsx`):**
+    * Criada a tabela `public.app_users` no Supabase (com hash `scrypt` e RLS `is_trusted_backend`) e o endpoint `/api/v1/auth/user` na Vercel (instrumentado com Custom Metrics `auth.user`, `auth.user.duration_ms` e `iptv.connect`).
+    * O usuário pode criar conta ou entrar com seu **Login e Senha**, recuperando todas as listas IPTV salvas automaticamente em qualquer TV.
+    * Adicionado gerenciador completo em **Configurações (`app/(tv)/settings.tsx`)** permitindo incluir novas listas (modal interno D-Pad), alternar a lista principal, ligar/desligar o modo unificado e remover listas **sem precisar desconectar**.
+  * **Remoção do Símbolo de Wi-Fi no Menu (`TVSidebar.tsx`):**
+    * Removido o rodapé inoperante com ícone de Wi-Fi (`Online • FHD`) da barra lateral.

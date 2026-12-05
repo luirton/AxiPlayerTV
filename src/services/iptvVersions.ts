@@ -1,4 +1,5 @@
-import { xtreamClient } from './xtreamClient';
+import { xtreamClient, XtreamClient } from './xtreamClient';
+import { backendApi } from './backendApi';
 import { VodStream, Category } from '../types/iptv';
 
 export interface AlternativeMovieVersion {
@@ -9,6 +10,8 @@ export interface AlternativeMovieVersion {
   container_extension: string;
   stream_icon?: string;
   added?: string;
+  direct_source?: string;
+  server_name?: string;
   isCurrent?: boolean;
 }
 
@@ -27,13 +30,49 @@ export function normalizeTitle(raw: string): string {
 }
 
 /**
- * Busca versões alternativas de um mesmo filme em outras categorias da lista IPTV
+ * Busca versões alternativas de um mesmo filme em todas as categorias E em todos os servidores ativos (Supabase + Vercel)
  */
 export async function findAlternativeMovieVersions(
   title: string,
   currentStreamId: number,
   currentCategoryId?: string
 ): Promise<AlternativeMovieVersion[]> {
+  // 1. Consulta instantânea Multi-Servidor no Supabase via App Back
+  try {
+    const session = await backendApi.getSessionToken();
+    if (session) {
+      const cloud = await backendApi.getMovieVersionsAndInfo(currentStreamId, title);
+      if (cloud.versions && cloud.versions.length > 0) {
+        const mapped: AlternativeMovieVersion[] = cloud.versions
+          .filter((v: any) => !v.isCurrent && Number(v.stream_id) !== Number(currentStreamId))
+          .map((v: any) => {
+            const numericId = Number(v.stream_id);
+            if (v.direct_source) {
+              XtreamClient.registerDirectStream('movie', numericId, v.direct_source);
+            }
+            return {
+              stream_id: numericId,
+              name: v.name,
+              category_name: v.category_name,
+              category_id: String(v.category_id || ''),
+              container_extension: v.container_extension || 'mp4',
+              stream_icon: v.stream_icon,
+              added: v.added,
+              direct_source: v.direct_source,
+              server_name: v.server_name,
+              isCurrent: false,
+            };
+          });
+        if (mapped.length > 0) {
+          return mapped;
+        }
+      }
+    }
+  } catch (cloudErr) {
+    console.warn('[iptvVersions] Fallback local ativado:', cloudErr);
+  }
+
+  // 2. Fallback local direto na API Xtream
   const normTitle = normalizeTitle(title);
   if (!normTitle || normTitle.length < 2) return [];
 
@@ -43,7 +82,6 @@ export async function findAlternativeMovieVersions(
     const categories: Category[] = await xtreamClient.getVodCategories().catch(() => []);
     if (!categories || categories.length === 0) return [];
 
-    // Priorizar categorias comuns de filmes (Lançamentos, 4K, Pedidos, etc.)
     const checkCats = categories
       .filter((c) => c.category_id !== 'favorites' && c.category_id !== currentCategoryId)
       .slice(0, 8);
@@ -63,6 +101,7 @@ export async function findAlternativeMovieVersions(
             container_extension: match.container_extension || 'mp4',
             stream_icon: match.stream_icon,
             added: match.added,
+            direct_source: match.direct_source,
             isCurrent: false,
           });
         }

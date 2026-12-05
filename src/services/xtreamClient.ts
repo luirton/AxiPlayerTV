@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { storage } from './storage';
+import { backendApi } from './backendApi';
 import {
   XtreamAuthResponse,
   IptvCategory,
@@ -15,6 +16,20 @@ export class XtreamClient {
   private serverUrl: string;
   private username: string;
   private password?: string;
+
+  // Mapa em memória de URLs diretas pré-resolvidas por servidor/conta no modo Multi-Servidor Unificado
+  private static directStreamMap = new Map<string, string>();
+  private static seriesUuidMap = new Map<string, string>();
+
+  public static registerDirectStream(
+    type: 'live' | 'movie' | 'series',
+    id: string | number,
+    directUrl?: string | null
+  ): void {
+    if (directUrl && /^https?:\/\//i.test(directUrl)) {
+      XtreamClient.directStreamMap.set(`${type}:${String(id)}`, directUrl);
+    }
+  }
 
   constructor(serverUrl: string, username: string, password?: string) {
     this.serverUrl = this.normalizeUrl(serverUrl);
@@ -44,10 +59,9 @@ export class XtreamClient {
   }
 
   private normalizeUrl(url: string): string {
-    let clean = url.trim();
+    let clean = (url || '').trim();
+    if (!clean) return '';
 
-    // Porta 80 é exclusivamente HTTP (não suporta TLS/SSL).
-    // O erro "SSLException: Unable to parse TLS packet header" ocorre quando tenta-se https:// na porta 80.
     if (clean.startsWith('https://') && (clean.includes(':80/') || clean.endsWith(':80'))) {
       clean = clean.replace('https://', 'http://');
     }
@@ -64,7 +78,6 @@ export class XtreamClient {
     return `${this.serverUrl}/player_api.php?username=${encodedUser}&password=${encodedPass}`;
   }
 
-  // Cache em memória e persistente no disco para listas e categorias IPTV
   private static apiCache = new Map<string, { data: any; timestamp: number }>();
 
   private static getCacheKey(url: string): string {
@@ -94,10 +107,6 @@ export class XtreamClient {
     XtreamClient.clearPersistentCache().catch(() => {});
   }
 
-  /**
-   * Executa requisições HTTP com User-Agent compatível com IPTV Smarters,
-   * timeout controlado, cache inteligente por dias de seleção e fallback automático de SSL/TLS (https <-> http).
-   */
   private async fetchJson<T>(url: string, timeoutMs: number = 20000): Promise<T> {
     const isPlaylistAction =
       url.includes('action=get_live_categories') ||
@@ -109,7 +118,6 @@ export class XtreamClient {
 
     const cacheKey = XtreamClient.getCacheKey(url);
 
-    // 1. Verifica cache em memória
     const memCached = XtreamClient.apiCache.get(url);
     if (memCached) {
       if (isPlaylistAction) {
@@ -122,7 +130,6 @@ export class XtreamClient {
       }
     }
 
-    // 2. Se for ação de playlist (categorias e canais), consulta cache persistente no disco (AsyncStorage)
     let persistentData: T | null = null;
     if (isPlaylistAction) {
       try {
@@ -132,8 +139,6 @@ export class XtreamClient {
           if (parsed && parsed.data) {
             persistentData = parsed.data as T;
             XtreamClient.apiCache.set(url, { data: persistentData, timestamp: parsed.timestamp || Date.now() });
-
-            // Se o período de recarga (3 a 5 dias) ainda não venceu, retorna direto do cache sem usar rede!
             const isDue = await storage.isPlaylistReloadDue().catch(() => false);
             if (!isDue) {
               return persistentData;
@@ -150,7 +155,7 @@ export class XtreamClient {
 
     const headers: Record<string, string> = {
       'User-Agent': 'IPTVSmartersPro/1.0.0 (Linux; Android; Mobile; Exoplayer)',
-      'Accept': '*/*',
+      Accept: '*/*',
       'Cache-Control': 'no-cache',
     };
 
@@ -165,7 +170,6 @@ export class XtreamClient {
 
       if (!response.ok) {
         if (persistentData) {
-          console.warn(`[XtreamClient] HTTP ${response.status}. Usando cache persistente de fallback.`);
           return persistentData;
         }
         if (response.status === 401 || response.status === 403) {
@@ -186,16 +190,15 @@ export class XtreamClient {
         const parsed = JSON.parse(text) as T;
         XtreamClient.apiCache.set(url, { data: parsed, timestamp: Date.now() });
 
-        // Salva persistentemente no disco se for ação de lista M3U/Xtream
         if (isPlaylistAction && parsed) {
           AsyncStorage.setItem(
             cacheKey,
             JSON.stringify({ data: parsed, timestamp: Date.now() })
-          ).catch((e) => console.warn('Erro ao salvar cache persistente:', e));
+          ).catch(() => {});
         }
 
         return parsed;
-      } catch (parseErr) {
+      } catch {
         if (persistentData) return persistentData;
         if (text.includes('<html') || text.includes('<!DOCTYPE') || text.includes('<head')) {
           throw new Error('O servidor respondeu com uma página web (HTML) em vez de dados JSON. Verifique a URL e porta do provedor.');
@@ -205,14 +208,10 @@ export class XtreamClient {
     } catch (err: any) {
       clearTimeout(timer);
 
-      // Se temos cache persistente e deu erro de conexão, usa o cache existente sem interrupção
       if (persistentData) {
-        console.warn('[XtreamClient] Conexão falhou ao atualizar lista. Usando dados salvos em cache.');
         return persistentData;
       }
 
-      // Fallback Inteligente de Protocolo:
-      // Se deu erro de SSL/TLS ("Unable to parse TLS packet header" ou SSLException)
       const isSslError =
         err?.message?.includes('SSL') ||
         err?.message?.includes('TLS') ||
@@ -221,7 +220,6 @@ export class XtreamClient {
 
       if (isSslError && url.startsWith('https://')) {
         const httpUrl = url.replace('https://', 'http://');
-        console.warn(`[XtreamClient] Fallback de SSL detectado. Tentando via HTTP: ${httpUrl}`);
         this.serverUrl = this.serverUrl.replace('https://', 'http://');
         return this.fetchJson<T>(httpUrl, timeoutMs);
       }
@@ -249,14 +247,37 @@ export class XtreamClient {
   }
 
   public async getLiveCategories(): Promise<IptvCategory[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudCats = await backendApi.getCategories('live');
+        if (cloudCats.length > 0) return cloudCats;
+      }
+    } catch {}
+
     const url = `${this.getBaseApiUrl()}&action=get_live_categories`;
     const res = await this.fetchJson<any>(url, 12000);
     return Array.isArray(res) ? res : [];
   }
 
   public async getLiveStreams(categoryId?: string): Promise<LiveChannel[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudChannels = await backendApi.getLiveStreams(categoryId);
+        if (cloudChannels.length > 0) {
+          for (const ch of cloudChannels) {
+            if (ch.direct_source) {
+              XtreamClient.registerDirectStream('live', ch.stream_id, ch.direct_source);
+            }
+          }
+          return cloudChannels;
+        }
+      }
+    } catch {}
+
     let url = `${this.getBaseApiUrl()}&action=get_live_streams`;
-    const isAll = !categoryId || categoryId === 'all';
+    const isAll = !categoryId || categoryId === 'all' || categoryId.startsWith('norm:');
     if (!isAll) {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
     }
@@ -265,45 +286,60 @@ export class XtreamClient {
       const res = await this.fetchJson<any>(url, timeout);
       return Array.isArray(res) ? res : [];
     } catch (e) {
-      if (isAll) {
-        console.warn('Falha graciosa ao carregar canais gerais:', e);
-        return [];
-      }
+      if (isAll) return [];
       throw e;
     }
   }
 
   public async getVodCategories(): Promise<IptvCategory[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudCats = await backendApi.getCategories('movie');
+        if (cloudCats.length > 0) return cloudCats;
+      }
+    } catch {}
+
     const url = `${this.getBaseApiUrl()}&action=get_vod_categories`;
     const res = await this.fetchJson<any>(url, 12000);
     return Array.isArray(res) ? res : [];
   }
 
   public async getVodStreams(categoryId?: string): Promise<VodMovie[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudMovies = await backendApi.getMovies(categoryId);
+        if (cloudMovies.length > 0) {
+          for (const mv of cloudMovies) {
+            if (mv.direct_source) {
+              XtreamClient.registerDirectStream('movie', mv.stream_id, mv.direct_source);
+            }
+          }
+          return cloudMovies;
+        }
+      }
+    } catch {}
+
     let url = `${this.getBaseApiUrl()}&action=get_vod_streams`;
-    const isAll = !categoryId || categoryId === 'all';
+    const isAll = !categoryId || categoryId === 'all' || categoryId.startsWith('norm:');
     if (!isAll) {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
       const res = await this.fetchJson<any>(url, 15000);
       return Array.isArray(res) ? res : [];
     }
 
-    // 1. Tenta carregar o catálogo completo geral
     try {
       const res = await this.fetchJson<any>(url, 30000);
       if (Array.isArray(res) && res.length > 0) {
         return res;
       }
-    } catch (e) {
-      console.warn('Consulta geral de VOD falhou ou o servidor IPTV bloqueou sem categoria:', e);
-    }
+    } catch {}
 
-    // 2. Fallback Inteligente: se o servidor bloquear consulta sem categoria ou expirar o tempo,
-    // busca em paralelo as primeiras categorias para garantir que o usuário tenha títulos imediatamente
     try {
       const cats = await this.getVodCategories();
       if (cats && cats.length > 0) {
-        const topCats = cats.slice(0, 5);
+        const topCats = cats.filter((c) => !c.category_id.startsWith('norm:')).slice(0, 5);
         const promises = topCats.map((cat) =>
           this.fetchJson<any>(`${this.getBaseApiUrl()}&action=get_vod_streams&category_id=${encodeURIComponent(cat.category_id)}`, 12000)
             .catch(() => [])
@@ -321,52 +357,78 @@ export class XtreamClient {
             }
           }
         }
-        if (merged.length > 0) {
-          return merged;
-        }
+        if (merged.length > 0) return merged;
       }
-    } catch (fallbackErr) {
-      console.warn('Erro no fallback de categorias VOD:', fallbackErr);
-    }
+    } catch {}
 
     return [];
   }
 
   public async getVodInfo(vodId: number): Promise<any> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloud = await backendApi.getMovieVersionsAndInfo(vodId);
+        if (cloud.movieInfo) {
+          if (cloud.movieInfo.movie_data?.direct_source) {
+            XtreamClient.registerDirectStream('movie', vodId, cloud.movieInfo.movie_data.direct_source);
+          }
+          return cloud.movieInfo;
+        }
+      }
+    } catch {}
+
     const url = `${this.getBaseApiUrl()}&action=get_vod_info&vod_id=${vodId}`;
     return this.fetchJson<any>(url, 12000);
   }
 
   public async getSeriesCategories(): Promise<IptvCategory[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudCats = await backendApi.getCategories('series');
+        if (cloudCats.length > 0) return cloudCats;
+      }
+    } catch {}
+
     const url = `${this.getBaseApiUrl()}&action=get_series_categories`;
     const res = await this.fetchJson<any>(url, 12000);
     return Array.isArray(res) ? res : [];
   }
 
   public async getSeries(categoryId?: string): Promise<SeriesItem[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudSeries = await backendApi.getSeries(categoryId);
+        if (cloudSeries.length > 0) {
+          for (const sr of cloudSeries as any[]) {
+            if (sr.series_uuid) {
+              XtreamClient.seriesUuidMap.set(String(sr.series_id), sr.series_uuid);
+            }
+          }
+          return cloudSeries;
+        }
+      }
+    } catch {}
+
     let url = `${this.getBaseApiUrl()}&action=get_series`;
-    const isAll = !categoryId || categoryId === 'all';
+    const isAll = !categoryId || categoryId === 'all' || categoryId.startsWith('norm:');
     if (!isAll) {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
       const res = await this.fetchJson<any>(url, 15000);
       return Array.isArray(res) ? res : [];
     }
 
-    // 1. Tenta consulta geral de todas as séries
     try {
       const res = await this.fetchJson<any>(url, 30000);
-      if (Array.isArray(res) && res.length > 0) {
-        return res;
-      }
-    } catch (e) {
-      console.warn('Consulta geral de séries falhou ou expirou. Acionando fallback...', e);
-    }
+      if (Array.isArray(res) && res.length > 0) return res;
+    } catch {}
 
-    // 2. Fallback Inteligente para Séries: busca em paralelo as primeiras categorias
     try {
       const cats = await this.getSeriesCategories();
       if (cats && cats.length > 0) {
-        const topCats = cats.slice(0, 5);
+        const topCats = cats.filter((c) => !c.category_id.startsWith('norm:')).slice(0, 5);
         const promises = topCats.map((cat) =>
           this.fetchJson<any>(`${this.getBaseApiUrl()}&action=get_series&category_id=${encodeURIComponent(cat.category_id)}`, 12000)
             .catch(() => [])
@@ -384,45 +446,80 @@ export class XtreamClient {
             }
           }
         }
-        if (merged.length > 0) {
-          return merged;
-        }
+        if (merged.length > 0) return merged;
       }
-    } catch (fallbackErr) {
-      console.warn('Erro no fallback de categorias de séries:', fallbackErr);
-    }
+    } catch {}
 
     return [];
   }
 
   public async getSeriesInfo(seriesId: number): Promise<SeriesInfoResponse> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const uuid = XtreamClient.seriesUuidMap.get(String(seriesId));
+        const info = await backendApi.getSeriesInfo(seriesId, uuid);
+        if (info && info.episodes) {
+          for (const seasonList of Object.values(info.episodes)) {
+            for (const ep of (seasonList as any[]) || []) {
+              if (ep.direct_source) {
+                XtreamClient.registerDirectStream('series', ep.id, ep.direct_source);
+              }
+            }
+          }
+          return info;
+        }
+      }
+    } catch {}
+
     const url = `${this.getBaseApiUrl()}&action=get_series_info&series_id=${seriesId}`;
     return this.fetchJson<SeriesInfoResponse>(url, 12000);
   }
 
   public async getShortEpg(streamId: number): Promise<EpgProgram[]> {
     try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudEpg = await backendApi.getShortEpg(streamId);
+        if (cloudEpg.length > 0) return cloudEpg;
+      }
+    } catch {}
+
+    try {
       const url = `${this.getBaseApiUrl()}&action=get_short_epg&stream_id=${streamId}&limit=10`;
       const data = await this.fetchJson<any>(url, 8000);
       const listings = data?.epg_listings || [];
       return listings.map((item: any) => parseRawEpgItem(item));
-    } catch (e) {
-      console.warn('Error fetching EPG:', e);
+    } catch {
       return [];
     }
   }
 
-  // Stream URL Generators
+  // Stream URL Generators (com roteamento Multi-Servidor automático!)
   public getLiveStreamUrl(streamId: number, extension: 'ts' | 'm3u8' = 'm3u8'): string {
+    const mapped = XtreamClient.directStreamMap.get(`live:${String(streamId)}`);
+    if (mapped) {
+      if (extension === 'ts' && mapped.endsWith('.m3u8')) {
+        return mapped.replace(/\.m3u8$/i, '.ts');
+      }
+      if (extension === 'm3u8' && mapped.endsWith('.ts')) {
+        return mapped.replace(/\.ts$/i, '.m3u8');
+      }
+      return mapped;
+    }
     return `${this.serverUrl}/live/${encodeURIComponent(this.username)}/${encodeURIComponent(this.password || '')}/${streamId}.${extension}`;
   }
 
   public getMovieStreamUrl(streamId: number, containerExtension: string = 'mp4'): string {
+    const mapped = XtreamClient.directStreamMap.get(`movie:${String(streamId)}`);
+    if (mapped) return mapped;
     const ext = containerExtension.replace(/^\./, '');
     return `${this.serverUrl}/movie/${encodeURIComponent(this.username)}/${encodeURIComponent(this.password || '')}/${streamId}.${ext}`;
   }
 
   public getEpisodeStreamUrl(episodeId: string | number, containerExtension: string = 'mp4'): string {
+    const mapped = XtreamClient.directStreamMap.get(`series:${String(episodeId)}`);
+    if (mapped) return mapped;
     const ext = containerExtension.replace(/^\./, '');
     return `${this.serverUrl}/series/${encodeURIComponent(this.username)}/${encodeURIComponent(this.password || '')}/${episodeId}.${ext}`;
   }

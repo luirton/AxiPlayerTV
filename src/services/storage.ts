@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SavedAccount, LiveChannel, VodMovie, SeriesItem } from '../types/iptv';
+import { AxiAuthUser, SavedAccount, LiveChannel, VodMovie, SeriesItem } from '../types/iptv';
+import { backendApi } from './backendApi';
 
 const KEYS = {
+  AUTH_USER: '@axi_auth_user',
   ACCOUNTS: '@axi_accounts',
   ACTIVE_ACCOUNT: '@axi_active_account',
   FAVORITES: '@axi_favorites',
@@ -83,6 +85,33 @@ function fixAccountProtocol(account: SavedAccount): SavedAccount {
 }
 
 export const storage = {
+  // User Account (Login & Password owner)
+  async getAuthUser(): Promise<AxiAuthUser | null> {
+    const json = await AsyncStorage.getItem(KEYS.AUTH_USER);
+    if (!json) return null;
+    try {
+      return JSON.parse(json) as AxiAuthUser;
+    } catch {
+      return null;
+    }
+  },
+
+  async setAuthUser(user: AxiAuthUser | null): Promise<void> {
+    if (!user) {
+      await AsyncStorage.removeItem(KEYS.AUTH_USER);
+    } else {
+      await AsyncStorage.setItem(KEYS.AUTH_USER, JSON.stringify(user));
+    }
+  },
+
+  async clearFullUserSession(): Promise<void> {
+    await Promise.all([
+      AsyncStorage.removeItem(KEYS.AUTH_USER),
+      AsyncStorage.removeItem(KEYS.ACTIVE_ACCOUNT),
+      AsyncStorage.removeItem(KEYS.ACCOUNTS),
+    ]);
+  },
+
   // Accounts
   async getAccounts(): Promise<SavedAccount[]> {
     const json = await AsyncStorage.getItem(KEYS.ACCOUNTS);
@@ -199,6 +228,7 @@ export const storage = {
     const data: Record<string, LiveChannel> = json ? JSON.parse(json) : {};
     data[String(channel.stream_id)] = channel;
     await AsyncStorage.setItem(KEYS.FAVORITE_CHANNELS_DATA, JSON.stringify(data));
+    backendApi.syncUserState({ kind: 'favorite', mediaType: 'live', streamId: channel.stream_id, snapshot: channel }).catch(() => {});
   },
 
   async removeFavoriteChannel(streamId: number): Promise<void> {
@@ -212,6 +242,7 @@ export const storage = {
       delete data[String(streamId)];
       await AsyncStorage.setItem(KEYS.FAVORITE_CHANNELS_DATA, JSON.stringify(data));
     }
+    backendApi.syncUserState({ kind: 'favorite', mediaType: 'live', streamId, remove: true }).catch(() => {});
   },
 
   async toggleFavoriteChannel(channel: LiveChannel): Promise<boolean> {
@@ -253,6 +284,7 @@ export const storage = {
     const data: Record<string, VodMovie> = json ? JSON.parse(json) : {};
     data[String(movie.stream_id)] = movie;
     await AsyncStorage.setItem(KEYS.FAVORITE_MOVIES_DATA, JSON.stringify(data));
+    backendApi.syncUserState({ kind: 'favorite', mediaType: 'movie', streamId: movie.stream_id, snapshot: movie }).catch(() => {});
   },
 
   async removeFavoriteMovie(streamId: number): Promise<void> {
@@ -266,6 +298,7 @@ export const storage = {
       delete data[String(streamId)];
       await AsyncStorage.setItem(KEYS.FAVORITE_MOVIES_DATA, JSON.stringify(data));
     }
+    backendApi.syncUserState({ kind: 'favorite', mediaType: 'movie', streamId, remove: true }).catch(() => {});
   },
 
   async toggleFavoriteMovie(movie: VodMovie): Promise<boolean> {
@@ -320,6 +353,7 @@ export const storage = {
     const data: Record<string, SeriesItem> = json ? JSON.parse(json) : {};
     data[String(series.series_id)] = series;
     await AsyncStorage.setItem(KEYS.FAVORITE_SERIES_DATA, JSON.stringify(data));
+    backendApi.syncUserState({ kind: 'favorite', mediaType: 'series', streamId: series.series_id, snapshot: series }).catch(() => {});
   },
 
   async removeFavoriteSeries(seriesId: number): Promise<void> {
@@ -333,6 +367,7 @@ export const storage = {
       delete data[String(seriesId)];
       await AsyncStorage.setItem(KEYS.FAVORITE_SERIES_DATA, JSON.stringify(data));
     }
+    backendApi.syncUserState({ kind: 'favorite', mediaType: 'series', streamId: seriesId, remove: true }).catch(() => {});
   },
 
   async toggleFavoriteSeries(series: SeriesItem): Promise<boolean> {
@@ -462,6 +497,20 @@ export const storage = {
     };
 
     await AsyncStorage.setItem(KEYS.WATCH_PROGRESS, JSON.stringify(progress));
+    const savedRecord = progress[String(item.id)];
+    const itemKey = item.type === 'series' ? (this.extractSeriesBaseKey(item) || `series:${item.id}`) : `${item.type || 'movie'}:${item.id}`;
+    backendApi.syncUserState({
+      kind: 'progress',
+      itemKey,
+      mediaType: savedRecord.type,
+      streamId: savedRecord.id,
+      seriesId: savedRecord.seriesId,
+      seasonNum: savedRecord.seasonNum,
+      episodeNum: savedRecord.episodeNum,
+      positionSec: savedRecord.positionSec,
+      durationSec: savedRecord.durationSec,
+      snapshot: savedRecord,
+    }).catch(() => {});
   },
 
   async getWatchProgress(id: number | string, title?: string): Promise<WatchProgressItem | null> {
@@ -581,14 +630,18 @@ export const storage = {
   async addToMyList(item: MediaListItem): Promise<void> {
     const list = await this.getMyList();
     const filtered = list.filter((i) => String(i.id) !== String(item.id));
-    filtered.unshift({ ...item, addedAt: Date.now() });
+    const entry = { ...item, addedAt: Date.now() };
+    filtered.unshift(entry);
     await AsyncStorage.setItem(KEYS.MY_LIST, JSON.stringify(filtered));
+    backendApi.syncUserState({ kind: 'collection', listType: 'my_list', mediaType: item.type, streamId: item.id, snapshot: entry }).catch(() => {});
   },
 
   async removeFromMyList(id: number | string): Promise<void> {
     const list = await this.getMyList();
+    const target = list.find((i) => String(i.id) === String(id));
     const filtered = list.filter((i) => String(i.id) !== String(id));
     await AsyncStorage.setItem(KEYS.MY_LIST, JSON.stringify(filtered));
+    backendApi.syncUserState({ kind: 'collection', listType: 'my_list', mediaType: target?.type || 'movie', streamId: id, remove: true }).catch(() => {});
   },
 
   async isInMyList(id: number | string): Promise<boolean> {
@@ -622,14 +675,18 @@ export const storage = {
   async addToWatchLater(item: MediaListItem): Promise<void> {
     const list = await this.getWatchLater();
     const filtered = list.filter((i) => String(i.id) !== String(item.id));
-    filtered.unshift({ ...item, addedAt: Date.now() });
+    const entry = { ...item, addedAt: Date.now() };
+    filtered.unshift(entry);
     await AsyncStorage.setItem(KEYS.WATCH_LATER, JSON.stringify(filtered));
+    backendApi.syncUserState({ kind: 'collection', listType: 'watch_later', mediaType: item.type, streamId: item.id, snapshot: entry }).catch(() => {});
   },
 
   async removeFromWatchLater(id: number | string): Promise<void> {
     const list = await this.getWatchLater();
+    const target = list.find((i) => String(i.id) === String(id));
     const filtered = list.filter((i) => String(i.id) !== String(id));
     await AsyncStorage.setItem(KEYS.WATCH_LATER, JSON.stringify(filtered));
+    backendApi.syncUserState({ kind: 'collection', listType: 'watch_later', mediaType: target?.type || 'movie', streamId: id, remove: true }).catch(() => {});
   },
 
   async isInWatchLater(id: number | string): Promise<boolean> {

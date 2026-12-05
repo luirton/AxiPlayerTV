@@ -30,6 +30,10 @@ yarn-error.*
 
 # local env files
 .env*.local
+backend/.env*
+backend/.next/
+backend/out/
+backend/.vercel/
 
 # typescript
 *.tsbuildinfo

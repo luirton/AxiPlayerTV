@@ -1,7 +1,9 @@
-const { withAndroidManifest, withMainActivity } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
+const { withAndroidManifest, withMainActivity, withDangerousMod } = require('expo/config-plugins');
 
 const withAndroidTV = (config) => {
-  // 1. Modifica o AndroidManifest.xml para declarar Leanback e TV Launcher
+  // 1. Modifica o AndroidManifest.xml para declarar Leanback, Banner 16:9 e TV Launcher
   config = withAndroidManifest(config, async (manifestConfig) => {
     const manifest = manifestConfig.modResults.manifest;
 
@@ -9,39 +11,79 @@ const withAndroidTV = (config) => {
       manifest['uses-feature'] = [];
     }
 
-    // Touchscreen opcional (permite TV boxes sem touch)
-    manifest['uses-feature'].push({
-      $: {
-        'android:name': 'android.hardware.touchscreen',
-        'android:required': 'false',
-      },
-    });
+    const ensureFeature = (name, required = 'false') => {
+      const exists = manifest['uses-feature'].some((f) => f.$ && f.$['android:name'] === name);
+      if (!exists) {
+        manifest['uses-feature'].push({
+          $: {
+            'android:name': name,
+            'android:required': required,
+          },
+        });
+      }
+    };
 
-    // Leanback habilitado
-    manifest['uses-feature'].push({
-      $: {
-        'android:name': 'android.software.leanback',
-        'android:required': 'false',
-      },
-    });
+    // Touchscreen opcional (permite TV boxes sem touch) e Leanback habilitado
+    ensureFeature('android.hardware.touchscreen', 'false');
+    ensureFeature('android.software.leanback', 'false');
 
-    // Adicionar LEANBACK_LAUNCHER na MainActivity
+    // Adicionar banner oficial 16:9 Android TV e LEANBACK_LAUNCHER na MainActivity
     const application = manifest.application[0];
+    if (application && application.$) {
+      application.$['android:banner'] = '@drawable/tv_banner';
+    }
+
     const mainActivity = application.activity && application.activity[0];
 
     if (mainActivity) {
+      if (mainActivity.$) {
+        mainActivity.$['android:banner'] = '@drawable/tv_banner';
+      }
+
       if (!mainActivity['intent-filter']) {
         mainActivity['intent-filter'] = [];
       }
 
-      mainActivity['intent-filter'].push({
-        action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
-        category: [{ $: { 'android:name': 'android.intent.category.LEANBACK_LAUNCHER' } }],
-      });
+      const hasLeanback = mainActivity['intent-filter'].some(
+        (filter) =>
+          Array.isArray(filter.category) &&
+          filter.category.some((c) => c.$ && c.$['android:name'] === 'android.intent.category.LEANBACK_LAUNCHER')
+      );
+
+      if (!hasLeanback) {
+        mainActivity['intent-filter'].push({
+          action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.LEANBACK_LAUNCHER' } }],
+        });
+      }
     }
 
     return manifestConfig;
   });
+
+  // 1.5 Copia o banner panorâmico 16:9 oficial (assets/tv_banner.png) para res/drawable e res/drawable-xhdpi
+  config = withDangerousMod(config, [
+    'android',
+    async (modConfig) => {
+      const projectRoot = modConfig.modRequest.projectRoot;
+      const bannerSrc = path.join(projectRoot, 'assets', 'tv_banner.png');
+
+      if (fs.existsSync(bannerSrc)) {
+        const resDir = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res');
+        const targetDirs = [
+          path.join(resDir, 'drawable'),
+          path.join(resDir, 'drawable-xhdpi'),
+        ];
+
+        for (const dir of targetDirs) {
+          fs.mkdirSync(dir, { recursive: true });
+          fs.copyFileSync(bannerSrc, path.join(dir, 'tv_banner.png'));
+        }
+      }
+
+      return modConfig;
+    },
+  ]);
 
   // 2. Modifica MainActivity para despachar eventos de teclas do controle remoto TV para o React Native
   config = withMainActivity(config, async (mainActivityConfig) => {

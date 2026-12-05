@@ -10,8 +10,8 @@
     "android": {
       "package": "com.axiplayertv.app",
       "adaptiveIcon": {
-        "backgroundColor": "#000000",
-        "foregroundImage": "./assets/icon.png"
+        "backgroundColor": "#101110",
+        "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "permissions": [
         "INTERNET",

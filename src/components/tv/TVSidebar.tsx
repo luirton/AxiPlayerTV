@@ -99,16 +99,6 @@ export const TVSidebar: React.FC = () => {
           );
         })}
       </View>
-
-      {/* Footer Info */}
-      <View style={styles.footer}>
-        <Ionicons name="wifi" size={16} color="#00E676" />
-        {isExpanded && (
-          <Text style={styles.footerText} numberOfLines={1}>
-            Online • FHD
-          </Text>
-        )}
-      </View>
     </Animated.View>
   );
 };
@@ -286,18 +276,5 @@ const styles = StyleSheet.create({
   },
   itemLabelActive: {
     fontWeight: '900',
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    width: '100%',
-  },
-  footerText: {
-    color: '#00E676',
-    fontSize: 11,
-    fontWeight: 'bold',
-    marginLeft: 10,
   },
 });
