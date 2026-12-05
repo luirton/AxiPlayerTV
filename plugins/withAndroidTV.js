@@ -1,8 +1,35 @@
 const fs = require('fs');
 const path = require('path');
-const { withAndroidManifest, withMainActivity, withDangerousMod } = require('expo/config-plugins');
+const {
+  withAndroidManifest,
+  withMainActivity,
+  withDangerousMod,
+  withGradleProperties,
+} = require('expo/config-plugins');
 
 const withAndroidTV = (config) => {
+  // 0. Otimiza tamanho do APK Android TV (compressão de libs nativas .so, apenas arquiteturas ARM de TVs reais e R8/ShrinkResources)
+  config = withGradleProperties(config, (gradleConfig) => {
+    const props = gradleConfig.modResults;
+    const setProp = (key, value) => {
+      const idx = props.findIndex((item) => item.type === 'property' && item.key === key);
+      if (idx >= 0) {
+        props[idx].value = value;
+      } else {
+        props.push({ type: 'property', key, value });
+      }
+    };
+
+    // Comprime bibliotecas nativas (.so) dentro do APK (reduz quase pela metade o APK instalado/baixado)
+    setProp('expo.useLegacyPackaging', 'true');
+    // Empacota apenas arquiteturas ARM 32-bit e 64-bit usadas por Smart TVs, TV Boxes, Fire Stick, Mi Box e Chromecast
+    setProp('reactNativeArchitectures', 'armeabi-v7a,arm64-v8a');
+    // Ativa minificação R8 e remoção de recursos não utilizados em release
+    setProp('android.enableMinifyInReleaseBuilds', 'true');
+    setProp('android.enableShrinkResourcesInReleaseBuilds', 'true');
+
+    return gradleConfig;
+  });
   // 1. Modifica o AndroidManifest.xml para declarar Leanback, Banner 16:9 e TV Launcher
   config = withAndroidManifest(config, async (manifestConfig) => {
     const manifest = manifestConfig.modResults.manifest;
@@ -68,8 +95,9 @@ const withAndroidTV = (config) => {
       const projectRoot = modConfig.modRequest.projectRoot;
       const bannerSrc = path.join(projectRoot, 'assets', 'tv_banner.png');
 
+      const resDir = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res');
+
       if (fs.existsSync(bannerSrc)) {
-        const resDir = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res');
         const targetDirs = [
           path.join(resDir, 'drawable'),
           path.join(resDir, 'drawable-xhdpi'),
@@ -80,6 +108,15 @@ const withAndroidTV = (config) => {
           fs.copyFileSync(bannerSrc, path.join(dir, 'tv_banner.png'));
         }
       }
+
+      // Garante que o shrinkResources do R8 nunca remova o tv_banner nem ícones nativos
+      const rawDir = path.join(resDir, 'raw');
+      fs.mkdirSync(rawDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(rawDir, 'keep.xml'),
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/tv_banner,@drawable/splashscreen_logo,@mipmap/ic_launcher,@mipmap/ic_launcher_round,@mipmap/ic_launcher_foreground" />\n',
+        'utf8'
+      );
 
       return modConfig;
     },
