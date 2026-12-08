@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Pressable,
   BackHandler,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -18,6 +19,11 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { FocusableCard } from '../../src/components/tv/FocusableCard';
 import { FocusablePill } from '../../src/components/tv/FocusablePill';
 import { TVBackButton } from '../../src/components/tv/TVBackButton';
+import {
+  TVVodFilterHeader,
+  VodCatalogViewMode,
+  VodSortMode,
+} from '../../src/components/tv/TVVodFilterHeader';
 import { EnrichedPosterImage } from '../../src/components/common/EnrichedPosterImage';
 import { xtreamClient } from '../../src/services/xtreamClient';
 import { storage, WatchProgressItem } from '../../src/services/storage';
@@ -32,15 +38,41 @@ import {
   SeriesEpisode,
 } from '../../src/types/iptv';
 
-type SortMode = 'default' | 'asc' | 'desc';
+type SortMode = VodSortMode;
+type CatalogViewMode = VodCatalogViewMode;
+
+function resolveServerSeriesCategoryParam(ids: string[]): string {
+  if (ids.length === 0 || ids.includes('all')) return 'all';
+  if (ids.includes('favorites')) return 'favorites';
+  if (ids.every((id) => id.startsWith('smart:'))) {
+    if (ids.length === 1) return ids[0];
+    return `smart:${ids.map((id) => id.slice(6)).join('|')}`;
+  }
+  return ids[0];
+}
 
 export default function TVSeriesScreen() {
   const router = useRouter();
+  const { width: screenWidth } = useWindowDimensions();
   const { categoryId: targetCategoryId, seriesId: targetSeriesId, seriesTitle: targetSeriesTitle } = useLocalSearchParams<{ categoryId?: string; seriesId?: string; seriesTitle?: string }>();
 
-  // Catalog State
-  const [categories, setCategories] = useState<Category[]>([]);
+  const posterCardWidth = useMemo(() => {
+    const usable = Math.max(640, screenWidth - 72 - 48);
+    return Math.floor((usable - 16 * 4) / 5);
+  }, [screenWidth]);
+
+  // Catalog & Smart Engine State
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('smart');
+  const [rawCategories, setRawCategories] = useState<Category[]>([]);
+  const [smartCategories, setSmartCategories] = useState<Category[]>([]);
+  const [availableGenres, setAvailableGenres] = useState<{ name: string; count: number }[]>([]);
+  const [availableYears, setAvailableYears] = useState<{ year: number; count: number }[]>([]);
+
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [selectedYear, setSelectedYear] = useState<string>('all');
+
   const [seriesList, setSeriesList] = useState<SeriesStream[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>('default');
@@ -85,6 +117,35 @@ export default function TVSeriesScreen() {
     };
   }, [focusedEpisode, selectedSeriesForDetails]);
 
+  const buildCategoryBarList = useCallback(
+    (mode: CatalogViewMode, favIds: number[], smartCats: Category[], rawCats: Category[]): Category[] => {
+      const base: Category[] = [
+        {
+          category_id: 'all',
+          category_name: 'Todas as Séries',
+        },
+      ];
+      if (favIds.length > 0) {
+        base.push({
+          category_id: 'favorites',
+          category_name: '⭐ Favoritos',
+        });
+      }
+      if (mode === 'smart' && smartCats.length > 0) {
+        base.push(...smartCats);
+      } else {
+        base.push(...rawCats);
+      }
+      return base;
+    },
+    []
+  );
+
+  const categories = useMemo(
+    () => buildCategoryBarList(viewMode, favoriteIds, smartCategories, rawCategories),
+    [buildCategoryBarList, viewMode, favoriteIds, smartCategories, rawCategories]
+  );
+
   useEffect(() => {
     loadSeriesCategories();
   }, []);
@@ -96,36 +157,50 @@ export default function TVSeriesScreen() {
       if (!profile) return;
       xtreamClient.setCredentials(profile.serverUrl, profile.username, profile.password);
 
-      const [favIds, cats] = await Promise.all([
+      const [favIds, facets] = await Promise.all([
         storage.getSeriesFavorites().catch(() => []),
-        xtreamClient.getSeriesCategories().catch(() => []),
+        xtreamClient.getVodFacets('series').catch(() => ({
+          categories: [],
+          smartCategories: [],
+          genres: [],
+          years: [],
+        })),
       ]);
 
       setFavoriteIds(favIds || []);
+      setRawCategories(facets.categories || []);
+      setSmartCategories(facets.smartCategories || []);
+      setAvailableGenres(facets.genres || []);
+      setAvailableYears(facets.years || []);
 
-      const allCategories: Category[] = [
-        {
-          category_id: 'all',
-          category_name: 'Todas as Séries',
-        },
-      ];
-      if (favIds && favIds.length > 0) {
-        allCategories.push({
-          category_id: 'favorites',
-          category_name: '⭐ Favoritos',
-        });
-      }
-      allCategories.push(...cats);
-      setCategories(allCategories);
+      const initialMode: CatalogViewMode =
+        targetCategoryId && !targetCategoryId.startsWith('smart:') && targetCategoryId !== 'all' && targetCategoryId !== 'favorites'
+          ? 'raw'
+          : facets.smartCategories.length > 0
+          ? 'smart'
+          : 'raw';
+
+      setViewMode(initialMode);
+      const allCategories = buildCategoryBarList(
+        initialMode,
+        favIds || [],
+        facets.smartCategories || [],
+        facets.categories || []
+      );
 
       if (allCategories.length > 0) {
         let initialCat = allCategories[0];
-        if (targetCategoryId) {
+        let initialIds: string[] = [];
+        if (targetCategoryId && targetCategoryId !== 'all') {
           const match = allCategories.find((c) => String(c.category_id) === String(targetCategoryId));
-          if (match) initialCat = match;
+          if (match) {
+            initialCat = match;
+            initialIds = [match.category_id];
+          }
         }
         setSelectedCategory(initialCat);
-        await loadSeries(initialCat.category_id, cats[0]?.category_id);
+        setSelectedCategoryIds(initialIds);
+        await fetchFilteredSeries(resolveServerSeriesCategoryParam(initialIds), [], 'all', 'default');
       }
 
       if (targetSeriesId) {
@@ -141,19 +216,24 @@ export default function TVSeriesScreen() {
     }
   };
 
-  const loadSeries = async (categoryId: string, fallbackRealCatId?: string) => {
+  const fetchFilteredSeries = async (
+    categoryId: string,
+    genresFilter: string[],
+    yearFilter: string,
+    sort: SortMode
+  ) => {
     setIsContentLoading(true);
     try {
       let list: SeriesStream[] = [];
       if (categoryId === 'favorites') {
         list = await storage.getFavoriteSeries();
-        if (list.length === 0 && fallbackRealCatId) {
-          list = await xtreamClient.getSeries(fallbackRealCatId);
-        }
-      } else if (categoryId === 'all') {
-        list = await xtreamClient.getSeries('all');
       } else {
-        list = await xtreamClient.getSeries(categoryId);
+        list = await xtreamClient.getSeriesFiltered({
+          categoryId,
+          genres: genresFilter,
+          year: yearFilter === 'all' ? '' : yearFilter,
+          sort,
+        });
       }
 
       setSeriesList(list || []);
@@ -162,6 +242,64 @@ export default function TVSeriesScreen() {
     } finally {
       setIsContentLoading(false);
     }
+  };
+
+  const handleSwitchViewMode = (nextMode: CatalogViewMode) => {
+    if (nextMode === viewMode) return;
+    setViewMode(nextMode);
+    const nextList = buildCategoryBarList(nextMode, favoriteIds, smartCategories, rawCategories);
+    setSelectedCategory(nextList[0] || null);
+    setSelectedCategoryIds([]);
+    fetchFilteredSeries('all', selectedGenres, selectedYear, sortMode);
+  };
+
+  const handleSelectAllCategories = () => {
+    if (selectedCategoryIds.length === 0) return;
+    setSelectedCategoryIds([]);
+    setSelectedCategory(categories[0] || null);
+    fetchFilteredSeries('all', selectedGenres, selectedYear, sortMode);
+  };
+
+  const handleToggleCategory = (cat: Category) => {
+    let nextIds: string[];
+    if (cat.category_id === 'favorites') {
+      nextIds = selectedCategoryIds.includes('favorites') ? [] : ['favorites'];
+    } else if (viewMode === 'smart' && cat.category_id.startsWith('smart:')) {
+      const base = selectedCategoryIds.filter((id) => id.startsWith('smart:'));
+      nextIds = base.includes(cat.category_id)
+        ? base.filter((id) => id !== cat.category_id)
+        : [...base, cat.category_id];
+    } else {
+      nextIds = selectedCategoryIds.includes(cat.category_id) ? [] : [cat.category_id];
+    }
+
+    setSelectedCategoryIds(nextIds);
+    setSelectedCategory(nextIds.length > 0 ? cat : categories[0] || null);
+    fetchFilteredSeries(resolveServerSeriesCategoryParam(nextIds), selectedGenres, selectedYear, sortMode);
+  };
+
+  const handleToggleGenre = (genreName: string) => {
+    const nextGenres = selectedGenres.includes(genreName)
+      ? selectedGenres.filter((g) => g !== genreName)
+      : [...selectedGenres, genreName];
+    setSelectedGenres(nextGenres);
+    fetchFilteredSeries(resolveServerSeriesCategoryParam(selectedCategoryIds), nextGenres, selectedYear, sortMode);
+  };
+
+  const handleClearGenres = () => {
+    if (selectedGenres.length === 0) return;
+    setSelectedGenres([]);
+    fetchFilteredSeries(resolveServerSeriesCategoryParam(selectedCategoryIds), [], selectedYear, sortMode);
+  };
+
+  const handleSelectYear = (yearVal: string) => {
+    setSelectedYear(yearVal);
+    fetchFilteredSeries(resolveServerSeriesCategoryParam(selectedCategoryIds), selectedGenres, yearVal, sortMode);
+  };
+
+  const handleChangeSort = (nextSort: SortMode) => {
+    setSortMode(nextSort);
+    fetchFilteredSeries(resolveServerSeriesCategoryParam(selectedCategoryIds), selectedGenres, selectedYear, nextSort);
   };
 
   // Abre a Tela de Detalhes da Série (Imagem 4) ao clicar no card
@@ -300,7 +438,7 @@ export default function TVSeriesScreen() {
     const updatedFavIds = await storage.getSeriesFavorites();
     setFavoriteIds(updatedFavIds);
 
-    if (selectedCategory?.category_id === 'favorites') {
+    if (selectedCategoryIds.includes('favorites')) {
       const updatedFavs = await storage.getFavoriteSeries();
       setSeriesList(updatedFavs);
     }
@@ -319,20 +457,35 @@ export default function TVSeriesScreen() {
     return () => handler.remove();
   }, [selectedSeriesForDetails]);
 
-  // Ordenação das séries
-  const sortedSeries = useMemo(() => {
-    if (sortMode === 'asc') {
-      return [...seriesList].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    }
-    if (sortMode === 'desc') {
-      return [...seriesList].sort((a, b) => (b.name || '').localeCompare(a.name || ''));
-    }
-    return seriesList;
-  }, [seriesList, sortMode]);
+  // Consome diretamente a lista já filtrada e ordenada pelo servidor
+  const sortedSeries = seriesList;
 
+  const yearFilterOptions = useMemo(() => {
+    const serverYears = availableYears.slice(0, 10).map((y) => ({
+      value: String(y.year),
+      label: String(y.year),
+    }));
+    return [
+      { value: 'all', label: 'Todos os Anos' },
+      ...serverYears,
+      ...(serverYears.length > 0
+        ? [
+            { value: '2015-2019', label: '2015–2019' },
+            { value: '2010-2014', label: '2010–2014' },
+            { value: 'classic', label: 'Clássicos (<2010)' },
+          ]
+        : []),
+    ];
+  }, [availableYears]);
 
-  // Metadados da Tela de Detalhes (Imagem 4)
-  const detailsSeriesInfo = seriesDetails?.info;
+  const yearLabelDisplay = useMemo(() => {
+    if (selectedYear === 'all') return 'Exercício: Todos';
+    if (selectedYear === 'classic') return 'Exercício: Clássicos';
+    return `Exercício: ${selectedYear}`;
+  }, [selectedYear]);
+
+  // Metadados da Tela de Detalhes vindos diretamente do servidor
+  const detailsSeriesInfo = seriesDetails?.info as any;
   const detailsRating =
     detailsSeriesInfo?.rating ||
     detailsMeta?.rating ||
@@ -340,10 +493,29 @@ export default function TVSeriesScreen() {
       ? (Number(selectedSeriesForDetails.rating_5based) * 2).toFixed(1)
       : '8.8');
   const detailsYear =
+    (selectedSeriesForDetails?.release_year ? String(selectedSeriesForDetails.release_year) : '') ||
+    (detailsSeriesInfo?.release_year ? String(detailsSeriesInfo.release_year) : '') ||
     detailsSeriesInfo?.releaseDate?.slice(0, 4) ||
     detailsMeta?.year ||
-    '2026';
-  const detailsGenre = detailsSeriesInfo?.genre || detailsMeta?.genre || selectedCategory?.category_name || 'Séries';
+    'Catálogo';
+  const detailsGenresList: string[] = Array.from(
+    new Set([
+      ...(selectedSeriesForDetails?.genres || []),
+      ...(Array.isArray(detailsSeriesInfo?.genres) ? detailsSeriesInfo.genres : []),
+    ])
+  ).slice(0, 5);
+  const detailsSmartBadges: string[] = Array.from(
+    new Set([
+      ...(selectedSeriesForDetails?.smart_categories || []),
+      ...(Array.isArray(detailsSeriesInfo?.smart_categories) ? detailsSeriesInfo.smart_categories : []),
+    ])
+  )
+    .filter((c) => c !== 'Catálogo Geral')
+    .slice(0, 2);
+  const detailsGenre =
+    detailsGenresList.length > 0
+      ? detailsGenresList.join(', ')
+      : detailsSeriesInfo?.genre || detailsMeta?.genre || selectedCategory?.category_name || 'Séries';
   const detailsBackdrop =
     detailsSeriesInfo?.backdrop_path?.[0] ||
     detailsMeta?.backdrop ||
@@ -375,120 +547,69 @@ export default function TVSeriesScreen() {
 
   return (
     <View style={styles.container}>
-      {/* ============================================================== */}
-      {/* 1. TOPO: CATEGORIAS NO TOPO & BARRA SUPERIOR (IMAGEM 1 & 3)    */}
-      {/* ============================================================== */}
-      <View style={styles.topHeaderArea}>
-        {/* Linha 1: Título da Categoria, Contagem e Filtros de Ordenação */}
-        <View style={styles.categoryInfoBar}>
-          <TVBackButton
-            onPress={() => (router.canGoBack() ? router.back() : router.push('/(tv)/home'))}
-            label="Voltar"
-            style={{ marginRight: 14 }}
-          />
-
-          <View style={styles.categoryTitleGroup}>
-            <Text style={styles.categoryMainTitle}>
-              {selectedCategory?.category_id === 'all'
-                ? 'TODAS AS SÉRIES'
-                : selectedCategory?.category_id === 'favorites'
-                ? selectedCategory.category_name.toUpperCase()
-                : cleanCategoryName(selectedCategory?.category_name || '', 'series').toUpperCase() || 'SÉRIES'}
-            </Text>
-            <Text style={styles.categoryCountSubtitle}>
-              {seriesList.length.toLocaleString('pt-BR')} títulos
-            </Text>
-          </View>
-
-          {/* Filtros de Ordenação (Padrão, A-Z, Z-A) */}
-          <View style={styles.sortFilterGroup}>
-            <FocusablePill
-              label="Padrão"
-              variant="sort"
-              isSelected={sortMode === 'default'}
-              onPress={() => setSortMode('default')}
-            />
-            <FocusablePill
-              label="A-Z"
-              variant="sort"
-              isSelected={sortMode === 'asc'}
-              onPress={() => setSortMode('asc')}
-            />
-            <FocusablePill
-              label="Z-A"
-              variant="sort"
-              isSelected={sortMode === 'desc'}
-              onPress={() => setSortMode('desc')}
-            />
-          </View>
-        </View>
-
-        {/* Linha 2: Carrossel Horizontal de Categorias NO TOPO */}
-        <View style={styles.categoriesBarWrapper}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoryScrollContent}
-          >
-            {categories.map((cat) => {
-              const isSelected = selectedCategory?.category_id === cat.category_id;
-              return (
-                <FocusablePill
-                  key={cat.category_id}
-                  label={
-                    cat.category_id === 'all'
-                      ? 'Todas as Séries'
-                      : cat.category_id === 'favorites'
-                      ? cat.category_name
-                      : cleanCategoryName(cat.category_name, 'series')
-                  }
-                  variant="category"
-                  isSelected={isSelected}
-                  onPress={() => {
-                    setSelectedCategory(cat);
-                    loadSeries(cat.category_id);
-                  }}
-                />
-              );
-            })}
-          </ScrollView>
-        </View>
-      </View>
+      <TVVodFilterHeader
+        screenTitle="Séries"
+        mediaType="series"
+        allLabel="Todas as Séries"
+        onBack={() => (router.canGoBack() ? router.back() : router.push('/(tv)/home'))}
+        viewMode={viewMode}
+        hasSmartCategories={smartCategories.length > 0}
+        onChangeViewMode={handleSwitchViewMode}
+        sortMode={sortMode}
+        onChangeSortMode={handleChangeSort}
+        categories={categories}
+        selectedCategoryIds={selectedCategoryIds}
+        onSelectAllCategories={handleSelectAllCategories}
+        onToggleCategory={handleToggleCategory}
+        availableGenres={availableGenres}
+        selectedGenres={selectedGenres}
+        onToggleGenre={handleToggleGenre}
+        onClearGenres={handleClearGenres}
+        yearOptions={yearFilterOptions}
+        selectedYear={selectedYear}
+        onSelectYear={handleSelectYear}
+      />
 
       {/* ============================================================== */}
-      {/* 2. GRADE (GRID) DE SÉRIES COM ROLAGEM VERTICAL                 */}
+      {/* 2. GRADE (GRID) CLEAN DE 5 COLUNAS DE SÉRIES                   */}
       {/* ============================================================== */}
       <View style={styles.gridWrapper}>
         {isContentLoading ? (
           <View style={styles.contentLoadingContainer}>
             <ActivityIndicator size="large" color="#FFFFFF" />
-            <Text style={styles.contentLoadingTitle}>
-              {selectedCategory?.category_id === 'all'
-                ? 'Carregando Todas as Séries...'
-                : 'Carregando Séries...'}
-            </Text>
-            <Text style={styles.contentLoadingSub}>
-              {selectedCategory?.category_id === 'all'
-                ? 'Por favor, aguarde... Estamos sincronizando o catálogo completo de séries com o servidor.'
-                : 'Sincronizando as séries da categoria selecionada...'}
-            </Text>
+            <Text style={styles.contentLoadingTitle}>Atualizando Séries...</Text>
           </View>
         ) : (
           <FlatList
             data={sortedSeries}
             keyExtractor={(item) => String(item.series_id)}
-            numColumns={6}
+            numColumns={5}
             showsVerticalScrollIndicator={false}
-            initialNumToRender={18}
-            maxToRenderPerBatch={24}
+            initialNumToRender={15}
+            maxToRenderPerBatch={20}
             windowSize={9}
             contentContainerStyle={styles.gridContent}
             columnWrapperStyle={styles.gridRow}
+            ListEmptyComponent={
+              <View style={styles.contentLoadingContainer}>
+                <Text style={styles.contentLoadingTitle}>Nenhuma série encontrada</Text>
+                <Text style={styles.contentLoadingSub}>
+                  Altere ou limpe os filtros selecionados para ver mais séries.
+                </Text>
+              </View>
+            }
             renderItem={({ item }) => {
               const isFav = favoriteIds.includes(item.series_id);
+              const itemYear = item.release_year || null;
+              const itemGenres =
+                item.genres && item.genres.length > 0
+                  ? item.genres.slice(0, 2).join(' • ')
+                  : undefined;
+
               return (
                 <FocusableCard
-                  title={item.name}
+                  title={item.title || item.name}
+                  subtitle={itemGenres}
                   imageUrl={item.cover}
                   type="series"
                   rating={
@@ -496,9 +617,10 @@ export default function TVSeriesScreen() {
                       ? (Number(item.rating_5based) * 2).toFixed(1)
                       : undefined
                   }
-                  width={128}
+                  width={posterCardWidth}
                   aspectRatio={2 / 3}
-                  badge={isFav ? '⭐' : undefined}
+                  style={{ marginRight: 0 }}
+                  badge={isFav ? '★ FAV' : itemYear ? String(itemYear) : undefined}
                   onPress={() => handleOpenDetails(item)}
                 />
               );
@@ -582,11 +704,21 @@ export default function TVSeriesScreen() {
                   {focusedEpisode?.info?.plot || detailsPlot}
                 </Text>
 
-                {/* Tags: [ Cinema TV ] [ Comédia ] X Temporadas */}
+                {/* Tags: Categorias Inteligentes + Múltiplos Gêneros + Temporadas */}
                 <View style={styles.genreRow}>
-                  <View style={styles.genreChip}>
-                    <Text style={styles.genreChipText}>{detailsGenre || 'Cinema TV'}</Text>
-                  </View>
+                  {detailsSmartBadges.map((sc, idx) => (
+                    <View
+                      key={`s-sc-${idx}`}
+                      style={[styles.genreChip, { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.16)' }]}
+                    >
+                      <Text style={[styles.genreChipText, { color: '#38BDF8', fontWeight: '800' }]}>{sc}</Text>
+                    </View>
+                  ))}
+                  {(detailsGenresList.length > 0 ? detailsGenresList : [detailsGenre || 'Séries']).map((g, idx) => (
+                    <View key={`s-gn-${idx}`} style={styles.genreChip}>
+                      <Text style={styles.genreChipText}>{g}</Text>
+                    </View>
+                  ))}
                   <View style={styles.genreChip}>
                     <Text style={styles.genreChipText}>
                       {seasonKeys.length} {seasonKeys.length === 1 ? 'Temporada' : 'Temporadas'}
@@ -853,11 +985,11 @@ export default function TVSeriesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#0B0D11',
   },
   centerContainer: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#0B0D11',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -976,19 +1108,19 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
 
-  /* 2. Grid de Séries */
+  /* 2. Grid de Séries (5 colunas clean) */
   gridWrapper: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingHorizontal: 24,
+    paddingTop: 14,
   },
   gridContent: {
-    paddingBottom: 32,
+    paddingBottom: 36,
   },
   gridRow: {
     justifyContent: 'flex-start',
-    gap: 12,
-    marginBottom: 14,
+    gap: 16,
+    marginBottom: 16,
   },
   contentLoadingContainer: {
     flex: 1,

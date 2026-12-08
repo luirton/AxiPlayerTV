@@ -5,12 +5,15 @@ import {
   XtreamAuthResponse,
   IptvCategory,
   LiveChannel,
+  LivePlaylistGroup,
+  VodCatalogFacets,
   VodMovie,
   SeriesItem,
   SeriesInfoResponse,
   EpgProgram,
 } from '../types/iptv';
 import { parseRawEpgItem } from './epgParser';
+import { fetchAndParseM3u, ParsedM3uResult } from './m3uParser';
 
 export class XtreamClient {
   private serverUrl: string;
@@ -20,6 +23,28 @@ export class XtreamClient {
   // Mapa em memória de URLs diretas pré-resolvidas por servidor/conta no modo Multi-Servidor Unificado
   private static directStreamMap = new Map<string, string>();
   private static seriesUuidMap = new Map<string, string>();
+  private static m3uMemoryCache = new Map<string, ParsedM3uResult>();
+
+  private static normalizeSearchText(str: string): string {
+    return (str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  private static toSafeAccountStreamId(accIdx: number, rawId: number | string): number {
+    const num = Number(rawId);
+    if (!isNaN(num) && num > 0 && accIdx === 0) return num;
+    if (!isNaN(num) && num > 0) return accIdx * 100000000 + num;
+    let hash = 0;
+    const s = `${accIdx}:${String(rawId)}`;
+    for (let i = 0; i < s.length; i++) {
+      hash = (hash << 5) - hash + s.charCodeAt(i);
+      hash |= 0;
+    }
+    return Math.abs(hash) || 1;
+  }
 
   public static registerDirectStream(
     type: 'live' | 'movie' | 'series',
@@ -104,6 +129,7 @@ export class XtreamClient {
 
   public static clearCache(): void {
     XtreamClient.apiCache.clear();
+    XtreamClient.m3uMemoryCache.clear();
     XtreamClient.clearPersistentCache().catch(() => {});
   }
 
@@ -246,6 +272,226 @@ export class XtreamClient {
     return data as XtreamAuthResponse;
   }
 
+  public async fetchDirectLiveCategories(): Promise<IptvCategory[]> {
+    const url = `${this.getBaseApiUrl()}&action=get_live_categories`;
+    const res = await this.fetchJson<any>(url, 12000);
+    return Array.isArray(res) ? res : [];
+  }
+
+  public async fetchDirectLiveStreams(rawCategoryId?: string): Promise<LiveChannel[]> {
+    let url = `${this.getBaseApiUrl()}&action=get_live_streams`;
+    const isAll = !rawCategoryId || rawCategoryId === 'all';
+    if (!isAll) {
+      url += `&category_id=${encodeURIComponent(rawCategoryId)}`;
+    }
+    const timeout = isAll ? 45000 : 12000;
+    try {
+      const res = await this.fetchJson<any>(url, timeout);
+      return Array.isArray(res) ? res : [];
+    } catch (e) {
+      if (isAll) return [];
+      throw e;
+    }
+  }
+
+  private static async getResolvedEnabledAccounts() {
+    const [savedList, activeAcc] = await Promise.all([
+      storage.getAccounts().catch(() => []),
+      storage.getActiveAccount().catch(() => null),
+    ]);
+
+    const enabled = (savedList || []).filter((a) => a.isEnabledInUnified !== false);
+    if (enabled.length === 0 && activeAcc) {
+      return [activeAcc];
+    }
+    if (activeAcc && !enabled.some((a) => a.id === activeAcc.id)) {
+      return [activeAcc, ...enabled];
+    }
+    // Mantém a conta ativa na primeira posição se existir
+    if (activeAcc) {
+      const idx = enabled.findIndex((a) => a.id === activeAcc.id);
+      if (idx > 0) {
+        const copy = [...enabled];
+        const [picked] = copy.splice(idx, 1);
+        copy.unshift(picked);
+        return copy;
+      }
+    }
+    return enabled;
+  }
+
+  private static async getCachedM3u(url: string): Promise<ParsedM3uResult> {
+    const cached = XtreamClient.m3uMemoryCache.get(url);
+    if (cached) return cached;
+    const parsed = await fetchAndParseM3u(url, 25000);
+    XtreamClient.m3uMemoryCache.set(url, parsed);
+    return parsed;
+  }
+
+  /**
+   * Retorna as categorias de TV Ao Vivo agrupadas por Lista IPTV (Clica e Expande -> Categorias -> Canais)
+   */
+  public async getLivePlaylistGroups(): Promise<LivePlaylistGroup[]> {
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudGroups = await backendApi.getLivePlaylistGroups();
+        if (cloudGroups && cloudGroups.length > 0) {
+          return cloudGroups;
+        }
+      }
+    } catch {}
+
+    // Fallback / Modo Direto Multi-Lista usando todas as contas IPTV salvas localmente
+    const accounts = await XtreamClient.getResolvedEnabledAccounts();
+    if (accounts.length === 0 && this.serverUrl && this.username) {
+      const directCats = await this.fetchDirectLiveCategories().catch(() => []);
+      return [
+        {
+          playlistId: 'default_active',
+          playlistName: 'Minha Lista IPTV',
+          categories: directCats.map((c) => ({
+            category_id: `local:0::default_active::${c.category_id}`,
+            raw_category_id: String(c.category_id),
+            category_name: c.category_name,
+            playlist_id: 'default_active',
+            playlist_name: 'Minha Lista IPTV',
+          })),
+        },
+      ];
+    }
+
+    const groupResults = await Promise.all(
+      accounts.map(async (acc, accIdx): Promise<LivePlaylistGroup | null> => {
+        const playlistName = acc.name || acc.username || `Lista IPTV ${accIdx + 1}`;
+        try {
+          if (acc.isM3u && acc.m3uUrl) {
+            const m3u = await XtreamClient.getCachedM3u(acc.m3uUrl);
+            for (const ch of m3u.channels) {
+              const safeId = XtreamClient.toSafeAccountStreamId(accIdx, ch.stream_id);
+              if (ch.direct_source) {
+                XtreamClient.registerDirectStream('live', safeId, ch.direct_source);
+              }
+            }
+            if (m3u.categories.length === 0) return null;
+            return {
+              playlistId: acc.id,
+              playlistName,
+              categories: m3u.categories.map((c) => ({
+                category_id: `local:${accIdx}::${acc.id}::${c.category_id}`,
+                raw_category_id: String(c.category_id),
+                category_name: c.category_name,
+                playlist_id: acc.id,
+                playlist_name: playlistName,
+              })),
+            };
+          }
+
+          const client = new XtreamClient(acc.serverUrl, acc.username, acc.password || '');
+          const cats = await client.fetchDirectLiveCategories();
+          if (!cats || cats.length === 0) return null;
+
+          return {
+            playlistId: acc.id,
+            playlistName,
+            categories: cats.map((c) => ({
+              category_id: `local:${accIdx}::${acc.id}::${c.category_id}`,
+              raw_category_id: String(c.category_id),
+              category_name: c.category_name,
+              playlist_id: acc.id,
+              playlist_name: playlistName,
+            })),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    return groupResults.filter((g): g is LivePlaylistGroup => Boolean(g && g.categories.length > 0));
+  }
+
+  /**
+   * Busca rápida de canais ao vivo em todas as listas IPTV habilitadas
+   */
+  public async searchLiveChannelsAcrossPlaylists(query: string): Promise<LiveChannel[]> {
+    const trimmed = (query || '').trim();
+    if (trimmed.length < 2) return [];
+
+    try {
+      const session = await backendApi.getSessionToken();
+      if (session) {
+        const cloudChannels = await backendApi.searchLiveChannels(trimmed, 200);
+        if (cloudChannels && cloudChannels.length > 0) {
+          for (const ch of cloudChannels) {
+            if (ch.direct_source) {
+              XtreamClient.registerDirectStream('live', ch.stream_id, ch.direct_source);
+            }
+          }
+          return cloudChannels;
+        }
+      }
+    } catch {}
+
+    const normQuery = XtreamClient.normalizeSearchText(trimmed);
+    const accounts = await XtreamClient.getResolvedEnabledAccounts();
+    const multiAccount = accounts.length > 1;
+
+    const perAccountMatches = await Promise.all(
+      accounts.map(async (acc, accIdx): Promise<LiveChannel[]> => {
+        const playlistName = acc.name || acc.username || `Lista ${accIdx + 1}`;
+        try {
+          if (acc.isM3u && acc.m3uUrl) {
+            const m3u = await XtreamClient.getCachedM3u(acc.m3uUrl);
+            return m3u.channels
+              .filter((ch) => XtreamClient.normalizeSearchText(ch.name).includes(normQuery))
+              .slice(0, 100)
+              .map((ch) => {
+                const safeId = XtreamClient.toSafeAccountStreamId(accIdx, ch.stream_id);
+                if (ch.direct_source) {
+                  XtreamClient.registerDirectStream('live', safeId, ch.direct_source);
+                }
+                return {
+                  ...ch,
+                  stream_id: safeId,
+                  raw_stream_id: ch.stream_id,
+                  name: multiAccount ? `${ch.name} [${playlistName}]` : ch.name,
+                  playlist_id: acc.id,
+                  playlist_name: playlistName,
+                  category_id: `local:${accIdx}::${acc.id}::${ch.category_id}`,
+                };
+              });
+          }
+
+          const client = new XtreamClient(acc.serverUrl, acc.username, acc.password || '');
+          const streams = await client.fetchDirectLiveStreams('all');
+          return streams
+            .filter((ch) => XtreamClient.normalizeSearchText(ch.name).includes(normQuery))
+            .slice(0, 100)
+            .map((ch) => {
+              const safeId = XtreamClient.toSafeAccountStreamId(accIdx, ch.stream_id);
+              const directUrl = `${client.getServerUrl()}/live/${encodeURIComponent(acc.username)}/${encodeURIComponent(acc.password || '')}/${ch.stream_id}.m3u8`;
+              XtreamClient.registerDirectStream('live', safeId, directUrl);
+              return {
+                ...ch,
+                stream_id: safeId,
+                raw_stream_id: ch.stream_id,
+                name: multiAccount ? `${ch.name} [${playlistName}]` : ch.name,
+                playlist_id: acc.id,
+                playlist_name: playlistName,
+                category_id: `local:${accIdx}::${acc.id}::${ch.category_id}`,
+                direct_source: directUrl,
+              };
+            });
+        } catch {
+          return [];
+        }
+      })
+    );
+
+    return perAccountMatches.flat().slice(0, 200);
+  }
+
   public async getLiveCategories(): Promise<IptvCategory[]> {
     try {
       const session = await backendApi.getSessionToken();
@@ -255,12 +501,59 @@ export class XtreamClient {
       }
     } catch {}
 
-    const url = `${this.getBaseApiUrl()}&action=get_live_categories`;
-    const res = await this.fetchJson<any>(url, 12000);
-    return Array.isArray(res) ? res : [];
+    return this.fetchDirectLiveCategories();
   }
 
   public async getLiveStreams(categoryId?: string): Promise<LiveChannel[]> {
+    if (categoryId && categoryId.startsWith('local:')) {
+      const payload = categoryId.slice(6);
+      const [accIdxStr, accId, ...rest] = payload.split('::');
+      const rawCatId = rest.join('::');
+      const accIdx = Math.max(0, Number(accIdxStr) || 0);
+      const accounts = await XtreamClient.getResolvedEnabledAccounts();
+      const targetAcc = accounts.find((a) => a.id === accId) || accounts[accIdx];
+
+      if (targetAcc) {
+        const playlistName = targetAcc.name || targetAcc.username || 'Lista IPTV';
+        if (targetAcc.isM3u && targetAcc.m3uUrl) {
+          const m3u = await XtreamClient.getCachedM3u(targetAcc.m3uUrl);
+          return m3u.channels
+            .filter((ch) => !rawCatId || rawCatId === 'all' || String(ch.category_id) === String(rawCatId))
+            .map((ch) => {
+              const safeId = XtreamClient.toSafeAccountStreamId(accIdx, ch.stream_id);
+              if (ch.direct_source) {
+                XtreamClient.registerDirectStream('live', safeId, ch.direct_source);
+              }
+              return {
+                ...ch,
+                stream_id: safeId,
+                raw_stream_id: ch.stream_id,
+                playlist_id: targetAcc.id,
+                playlist_name: playlistName,
+                category_id: categoryId,
+              };
+            });
+        }
+
+        const client = new XtreamClient(targetAcc.serverUrl, targetAcc.username, targetAcc.password || '');
+        const list = await client.fetchDirectLiveStreams(rawCatId);
+        return list.map((ch) => {
+          const safeId = XtreamClient.toSafeAccountStreamId(accIdx, ch.stream_id);
+          const directUrl = `${client.getServerUrl()}/live/${encodeURIComponent(targetAcc.username)}/${encodeURIComponent(targetAcc.password || '')}/${ch.stream_id}.m3u8`;
+          XtreamClient.registerDirectStream('live', safeId, directUrl);
+          return {
+            ...ch,
+            stream_id: safeId,
+            raw_stream_id: ch.stream_id,
+            playlist_id: targetAcc.id,
+            playlist_name: playlistName,
+            category_id: categoryId,
+            direct_source: directUrl,
+          };
+        });
+      }
+    }
+
     try {
       const session = await backendApi.getSessionToken();
       if (session) {
@@ -277,7 +570,7 @@ export class XtreamClient {
     } catch {}
 
     let url = `${this.getBaseApiUrl()}&action=get_live_streams`;
-    const isAll = !categoryId || categoryId === 'all' || categoryId.startsWith('norm:');
+    const isAll = !categoryId || categoryId === 'all' || categoryId.startsWith('norm:') || categoryId.startsWith('acc:');
     if (!isAll) {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
     }
@@ -289,6 +582,92 @@ export class XtreamClient {
       if (isAll) return [];
       throw e;
     }
+  }
+
+  public async getVodFacets(type: 'movie' | 'series'): Promise<VodCatalogFacets> {
+    try {
+      let session = await backendApi.getSessionToken();
+      if (!session) {
+        const active = await storage.getActiveAccount().catch(() => null);
+        if (active) {
+          await backendApi.ensureSessionForAccount(active).catch(() => false);
+          session = await backendApi.getSessionToken();
+        }
+      }
+      if (session) {
+        return await backendApi.getVodFacets(type);
+      }
+    } catch (err) {
+      console.warn(`[XtreamClient] Erro ao consultar facetas de ${type} no servidor:`, err);
+    }
+
+    const rawCats = type === 'movie' ? await this.getVodCategories() : await this.getSeriesCategories();
+    return {
+      categories: rawCats,
+      smartCategories: [],
+      genres: [],
+      years: [],
+    };
+  }
+
+  public async getVodStreamsFiltered(params: {
+    categoryId?: string;
+    genres?: string[];
+    year?: string;
+    sort?: 'default' | 'asc' | 'desc' | 'year_desc';
+  }): Promise<VodMovie[]> {
+    const { categoryId, genres = [], year = '', sort = 'default' } = params;
+
+    let session = await backendApi.getSessionToken();
+    if (!session) {
+      const active = await storage.getActiveAccount().catch(() => null);
+      if (active) {
+        await backendApi.ensureSessionForAccount(active).catch(() => false);
+        session = await backendApi.getSessionToken();
+      }
+    }
+
+    if (session) {
+      const cloudMovies = await backendApi.getMovies(categoryId, sort, { genres, year });
+      for (const mv of cloudMovies) {
+        if (mv.direct_source) {
+          XtreamClient.registerDirectStream('movie', mv.stream_id, mv.direct_source);
+        }
+      }
+      return cloudMovies;
+    }
+
+    return this.getVodStreams(categoryId);
+  }
+
+  public async getSeriesFiltered(params: {
+    categoryId?: string;
+    genres?: string[];
+    year?: string;
+    sort?: 'default' | 'asc' | 'desc' | 'year_desc';
+  }): Promise<SeriesItem[]> {
+    const { categoryId, genres = [], year = '', sort = 'default' } = params;
+
+    let session = await backendApi.getSessionToken();
+    if (!session) {
+      const active = await storage.getActiveAccount().catch(() => null);
+      if (active) {
+        await backendApi.ensureSessionForAccount(active).catch(() => false);
+        session = await backendApi.getSessionToken();
+      }
+    }
+
+    if (session) {
+      const cloudSeries = await backendApi.getSeries(categoryId, sort, { genres, year });
+      for (const sr of cloudSeries as any[]) {
+        if (sr.series_uuid) {
+          XtreamClient.seriesUuidMap.set(String(sr.series_id), sr.series_uuid);
+        }
+      }
+      return cloudSeries;
+    }
+
+    return this.getSeries(categoryId);
   }
 
   public async getVodCategories(): Promise<IptvCategory[]> {

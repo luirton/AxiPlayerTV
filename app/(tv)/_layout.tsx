@@ -8,10 +8,10 @@ export default function TVLayout() {
 
   return (
     <View style={styles.container}>
-      {!isLive && <TVSidebar />}
-      <View style={styles.mainContent}>
+      <View style={[styles.mainContent, !isLive && styles.mainContentWithSidebar]}>
         <Slot />
       </View>
+      {!isLive && <TVSidebar />}
     </View>
   );
 }
@@ -19,11 +19,13 @@ export default function TVLayout() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    flexDirection: 'row',
     backgroundColor: '#000000',
   },
   mainContent: {
     flex: 1,
     height: '100%',
+  },
+  mainContentWithSidebar: {
+    paddingLeft: 72,
   },
 });

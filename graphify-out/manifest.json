@@ -1,0 +1,566 @@
+{
+  "app.json": {
+    "mtime": 1796411696.2209263,
+    "seen": 1796735364.530828,
+    "ast_hash": "70b488ece2dd266a4d213d546cf10315",
+    "semantic_hash": "70b488ece2dd266a4d213d546cf10315"
+  },
+  "app/(tv)/_layout.tsx": {
+    "mtime": 1796481751.678558,
+    "seen": 1796735364.5308378,
+    "ast_hash": "1cced1eed65007302938aff5db92c90a",
+    "semantic_hash": "1cced1eed65007302938aff5db92c90a"
+  },
+  "app/(tv)/home.tsx": {
+    "mtime": 1796486521.7628849,
+    "seen": 1796735364.5308423,
+    "ast_hash": "b1acb509ab0efb2ee14bb3080f45ad1a",
+    "semantic_hash": "b1acb509ab0efb2ee14bb3080f45ad1a"
+  },
+  "app/(tv)/live.tsx": {
+    "mtime": 1796482014.551915,
+    "seen": 1796735364.5308452,
+    "ast_hash": "58d5da62690f3edb76b37830bf0c9c5d",
+    "semantic_hash": "58d5da62690f3edb76b37830bf0c9c5d"
+  },
+  "app/(tv)/movies.tsx": {
+    "mtime": 1796666010.5641122,
+    "seen": 1796735364.5308475,
+    "ast_hash": "a07c4dab4a75fd68fb24ac5627a93d92",
+    "semantic_hash": "a07c4dab4a75fd68fb24ac5627a93d92"
+  },
+  "app/(tv)/search.tsx": {
+    "mtime": 1796391563.3114471,
+    "seen": 1796735364.5308495,
+    "ast_hash": "0d8e609f8d017a24c3ab80bb22a86487",
+    "semantic_hash": "0d8e609f8d017a24c3ab80bb22a86487"
+  },
+  "app/(tv)/series.tsx": {
+    "mtime": 1796666103.4699178,
+    "seen": 1796735364.530852,
+    "ast_hash": "9f24525a561756464225efbc2de76ba6",
+    "semantic_hash": "9f24525a561756464225efbc2de76ba6"
+  },
+  "app/(tv)/settings.tsx": {
+    "mtime": 1796486521.8007975,
+    "seen": 1796735364.5308545,
+    "ast_hash": "b3344ecf1c75701de0090438e2eb5d47",
+    "semantic_hash": "b3344ecf1c75701de0090438e2eb5d47"
+  },
+  "app/_layout.tsx": {
+    "mtime": 1795525286.436605,
+    "seen": 1796735364.5308564,
+    "ast_hash": "bd32606e53f84fa13f23d35b42059034",
+    "semantic_hash": "bd32606e53f84fa13f23d35b42059034"
+  },
+  "app/index.tsx": {
+    "mtime": 1796412593.5603528,
+    "seen": 1796735364.5308585,
+    "ast_hash": "630df7242641206ca08f913ee85ce7e3",
+    "semantic_hash": "630df7242641206ca08f913ee85ce7e3"
+  },
+  "app/login.tsx": {
+    "mtime": 1796412593.666003,
+    "seen": 1796735364.5308719,
+    "ast_hash": "6a08472586169a1f3ba7a1cbd2c15381",
+    "semantic_hash": "6a08472586169a1f3ba7a1cbd2c15381"
+  },
+  "app/player/[id].tsx": {
+    "mtime": 1795523184.392116,
+    "seen": 1796735364.5308743,
+    "ast_hash": "3733c763cfeeb095dc4db076ea449d3c",
+    "semantic_hash": "3733c763cfeeb095dc4db076ea449d3c"
+  },
+  "backend/next.config.mjs": {
+    "mtime": 1796392070.1841629,
+    "seen": 1796735364.5308764,
+    "ast_hash": "8fe7244f0675fd3e939e94c1da75ee47",
+    "semantic_hash": "8fe7244f0675fd3e939e94c1da75ee47"
+  },
+  "backend/package.json": {
+    "mtime": 1796412238.4459841,
+    "seen": 1796735364.5308785,
+    "ast_hash": "5ae4eac77ace7ebab5ce76f484bdada5",
+    "semantic_hash": "5ae4eac77ace7ebab5ce76f484bdada5"
+  },
+  "backend/src/app/api/v1/auth/accounts/route.ts": {
+    "mtime": 1796412238.6172428,
+    "seen": 1796735364.5308805,
+    "ast_hash": "092c6a15d9a2d38602e15c4c8bee2a77",
+    "semantic_hash": "092c6a15d9a2d38602e15c4c8bee2a77"
+  },
+  "backend/src/app/api/v1/auth/connect/route.ts": {
+    "mtime": 1796412273.0715158,
+    "seen": 1796735364.5308826,
+    "ast_hash": "90f917962dc8aeeb31a0a92bc5098772",
+    "semantic_hash": "90f917962dc8aeeb31a0a92bc5098772"
+  },
+  "backend/src/app/api/v1/auth/user/route.ts": {
+    "mtime": 1796412238.5160663,
+    "seen": 1796735364.5308845,
+    "ast_hash": "b05c4d1476d4f1636806179dc29735d6",
+    "semantic_hash": "b05c4d1476d4f1636806179dc29735d6"
+  },
+  "backend/src/app/api/v1/catalog/categories/route.ts": {
+    "mtime": 1796660669.4718895,
+    "seen": 1796735364.530887,
+    "ast_hash": "52f4555011c06d19f180bd52eda1aa1c",
+    "semantic_hash": "52f4555011c06d19f180bd52eda1aa1c"
+  },
+  "backend/src/app/api/v1/catalog/classify/route.ts": {
+    "mtime": 1796486062.7294018,
+    "seen": 1796735364.530889,
+    "ast_hash": "0e6cfeef0e42f85d1d5befbceb7cadbe",
+    "semantic_hash": "0e6cfeef0e42f85d1d5befbceb7cadbe"
+  },
+  "backend/src/app/api/v1/catalog/live/route.ts": {
+    "mtime": 1796660669.5610585,
+    "seen": 1796735364.530891,
+    "ast_hash": "13357777a1804fdddfc9b15a7461c398",
+    "semantic_hash": "13357777a1804fdddfc9b15a7461c398"
+  },
+  "backend/src/app/api/v1/catalog/movies/[streamId]/versions/route.ts": {
+    "mtime": 1796493525.7992203,
+    "seen": 1796735364.530893,
+    "ast_hash": "938d41357676e3e7587091851c4b0837",
+    "semantic_hash": "938d41357676e3e7587091851c4b0837"
+  },
+  "backend/src/app/api/v1/catalog/movies/route.ts": {
+    "mtime": 1796666103.5151386,
+    "seen": 1796735364.530895,
+    "ast_hash": "147c172743dd5b62e81368231d19472b",
+    "semantic_hash": "147c172743dd5b62e81368231d19472b"
+  },
+  "backend/src/app/api/v1/catalog/search/route.ts": {
+    "mtime": 1796641846.442087,
+    "seen": 1796735364.5308979,
+    "ast_hash": "fc2549123a9d3baac0c6cb7d3723a5c5",
+    "semantic_hash": "fc2549123a9d3baac0c6cb7d3723a5c5"
+  },
+  "backend/src/app/api/v1/catalog/series/[seriesId]/route.ts": {
+    "mtime": 1796493525.8478577,
+    "seen": 1796735364.5309002,
+    "ast_hash": "38a9ccfea22c232bbd3d98f68d8dc7e6",
+    "semantic_hash": "38a9ccfea22c232bbd3d98f68d8dc7e6"
+  },
+  "backend/src/app/api/v1/catalog/series/route.ts": {
+    "mtime": 1796666103.5733445,
+    "seen": 1796735364.5309024,
+    "ast_hash": "f1e37101e3c0fc5c676d83ae408408de",
+    "semantic_hash": "f1e37101e3c0fc5c676d83ae408408de"
+  },
+  "backend/src/app/api/v1/epg/[streamId]/route.ts": {
+    "mtime": 1796391046.3002677,
+    "seen": 1796735364.5309043,
+    "ast_hash": "153434535abb1b9cba406c6b568fbde2",
+    "semantic_hash": "153434535abb1b9cba406c6b568fbde2"
+  },
+  "backend/src/app/api/v1/health/route.ts": {
+    "mtime": 1796390921.8540573,
+    "seen": 1796735364.5309064,
+    "ast_hash": "5b9528adf0e59cb84af4e65abf1d56c5",
+    "semantic_hash": "5b9528adf0e59cb84af4e65abf1d56c5"
+  },
+  "backend/src/app/api/v1/metadata/enrich/route.ts": {
+    "mtime": 1796391046.3462338,
+    "seen": 1796735364.5309086,
+    "ast_hash": "b24ba9bb05440b684c51fd78c541e2cd",
+    "semantic_hash": "b24ba9bb05440b684c51fd78c541e2cd"
+  },
+  "backend/src/app/api/v1/sync/push-batch/route.ts": {
+    "mtime": 1796486062.697747,
+    "seen": 1796735364.5309107,
+    "ast_hash": "22f6565fde35546e046ea25a1eb7c138",
+    "semantic_hash": "22f6565fde35546e046ea25a1eb7c138"
+  },
+  "backend/src/app/api/v1/sync/status/route.ts": {
+    "mtime": 1796390921.9614377,
+    "seen": 1796735364.530913,
+    "ast_hash": "b882ed7fb6820a9c4e3fc9ef6447e7db",
+    "semantic_hash": "b882ed7fb6820a9c4e3fc9ef6447e7db"
+  },
+  "backend/src/app/api/v1/user/state/route.ts": {
+    "mtime": 1796391046.391389,
+    "seen": 1796735364.530915,
+    "ast_hash": "9937b17668bb0c0b6cc969fc31e5b9ca",
+    "semantic_hash": "9937b17668bb0c0b6cc969fc31e5b9ca"
+  },
+  "backend/src/app/layout.tsx": {
+    "mtime": 1796392070.079625,
+    "seen": 1796735364.5309172,
+    "ast_hash": "a152ad4703f8b980b1b795897c6cb280",
+    "semantic_hash": "a152ad4703f8b980b1b795897c6cb280"
+  },
+  "backend/src/app/page.tsx": {
+    "mtime": 1796390921.8198874,
+    "seen": 1796735364.5309193,
+    "ast_hash": "79836882849ed1aefb9cfde6114746f5",
+    "semantic_hash": "79836882849ed1aefb9cfde6114746f5"
+  },
+  "backend/src/engines/catalogClassifierEngine.ts": {
+    "mtime": 1796660619.0305634,
+    "seen": 1796735364.5309215,
+    "ast_hash": "0fc2adc08d38388e739487a17318e5dd",
+    "semantic_hash": "0fc2adc08d38388e739487a17318e5dd"
+  },
+  "backend/src/engines/epgEngine.ts": {
+    "mtime": 1796390845.2691405,
+    "seen": 1796735364.5309238,
+    "ast_hash": "a121dcd8415a513193c98ebca46bf205",
+    "semantic_hash": "a121dcd8415a513193c98ebca46bf205"
+  },
+  "backend/src/engines/linkResolverEngine.ts": {
+    "mtime": 1796390789.322896,
+    "seen": 1796735364.5309258,
+    "ast_hash": "2dab5035feea27daec6d04a13307d00a",
+    "semantic_hash": "2dab5035feea27daec6d04a13307d00a"
+  },
+  "backend/src/engines/m3uStreamEngine.ts": {
+    "mtime": 1796660669.3992777,
+    "seen": 1796735364.5309281,
+    "ast_hash": "f0cb8e377ed90d20d27036e6202f5a1e",
+    "semantic_hash": "f0cb8e377ed90d20d27036e6202f5a1e"
+  },
+  "backend/src/engines/metadataEngine.ts": {
+    "mtime": 1796660619.0572605,
+    "seen": 1796735364.5309303,
+    "ast_hash": "5f39c478fc2b5e1d0f10d95e7ac4cce2",
+    "semantic_hash": "5f39c478fc2b5e1d0f10d95e7ac4cce2"
+  },
+  "backend/src/engines/versionsEngine.ts": {
+    "mtime": 1796390845.2262206,
+    "seen": 1796735364.5309324,
+    "ast_hash": "155e7579ce54f90220ebef3fb708300b",
+    "semantic_hash": "155e7579ce54f90220ebef3fb708300b"
+  },
+  "backend/src/engines/xtreamSyncEngine.ts": {
+    "mtime": 1796660669.4308288,
+    "seen": 1796735364.5309346,
+    "ast_hash": "db705c4fefe80600db27a738a9a55a4f",
+    "semantic_hash": "db705c4fefe80600db27a738a9a55a4f"
+  },
+  "backend/src/lib/authContext.ts": {
+    "mtime": 1796392151.853984,
+    "seen": 1796735364.5309365,
+    "ast_hash": "79d2c6ea60a6e6faf25749a1d333546b",
+    "semantic_hash": "79d2c6ea60a6e6faf25749a1d333546b"
+  },
+  "backend/src/lib/crypto.ts": {
+    "mtime": 1796412238.480921,
+    "seen": 1796735364.5309389,
+    "ast_hash": "807192404d850120f7a53daf0f168ab9",
+    "semantic_hash": "807192404d850120f7a53daf0f168ab9"
+  },
+  "backend/src/lib/normalizer.ts": {
+    "mtime": 1796390665.8972175,
+    "seen": 1796735364.530941,
+    "ast_hash": "c3b5c4d2ec36f88e8acfacd55c98bdaf",
+    "semantic_hash": "c3b5c4d2ec36f88e8acfacd55c98bdaf"
+  },
+  "backend/src/lib/supabase.ts": {
+    "mtime": 1796390665.8605561,
+    "seen": 1796735364.5309436,
+    "ast_hash": "75004cdd604183bf8fb21d2cbafedcd5",
+    "semantic_hash": "75004cdd604183bf8fb21d2cbafedcd5"
+  },
+  "backend/supabase/migrations/20261204000001_init_axi_player_tv_schema.sql": {
+    "mtime": 1796391681.7493274,
+    "seen": 1796735364.5309458,
+    "ast_hash": "073f5a0f04ff56ef7c29d7e7190b5fd3",
+    "semantic_hash": "073f5a0f04ff56ef7c29d7e7190b5fd3"
+  },
+  "backend/supabase/migrations/20261204000002_add_app_users_auth.sql": {
+    "mtime": 1796412003.1865034,
+    "seen": 1796735364.530948,
+    "ast_hash": "14163783e2c1ae40218612189857a31a",
+    "semantic_hash": "14163783e2c1ae40218612189857a31a"
+  },
+  "backend/supabase/migrations/20261205000003_add_smart_vod_classification.sql": {
+    "mtime": 1796493557.2921314,
+    "seen": 1796735364.53095,
+    "ast_hash": "33ff884907c7247770720fbd222da215",
+    "semantic_hash": "33ff884907c7247770720fbd222da215"
+  },
+  "backend/supabase/migrations/20261207000004_upgrade_anime_and_vod_classifier.sql": {
+    "mtime": 1796649805.5146954,
+    "seen": 1796735364.5309525,
+    "ast_hash": "129ea4b4b5f185eb07e3338b9333f205",
+    "semantic_hash": "129ea4b4b5f185eb07e3338b9333f205"
+  },
+  "backend/tsconfig.json": {
+    "mtime": 1796390604.245227,
+    "seen": 1796735364.5309548,
+    "ast_hash": "e5081fa5097248fb515976f577723352",
+    "semantic_hash": "e5081fa5097248fb515976f577723352"
+  },
+  "backend/vercel.json": {
+    "mtime": 1796390604.3029902,
+    "seen": 1796735364.5309567,
+    "ast_hash": "d3b201d2363f514bb11226a2061e082f",
+    "semantic_hash": "d3b201d2363f514bb11226a2061e082f"
+  },
+  "eas.json": {
+    "mtime": 1795539040.2538078,
+    "seen": 1796735364.530959,
+    "ast_hash": "0ee4e2e2ec961bd1920563067f057ea2",
+    "semantic_hash": "0ee4e2e2ec961bd1920563067f057ea2"
+  },
+  "metro.config.js": {
+    "mtime": 1796390604.1468344,
+    "seen": 1796735364.530961,
+    "ast_hash": "2223c5a6b0d49ed118c50347ee2e671a",
+    "semantic_hash": "2223c5a6b0d49ed118c50347ee2e671a"
+  },
+  "package.json": {
+    "mtime": 1795539040.260989,
+    "seen": 1796735364.5309632,
+    "ast_hash": "ff20ebf23d6073c30bad8c21ab6847dd",
+    "semantic_hash": "ff20ebf23d6073c30bad8c21ab6847dd"
+  },
+  "plugins/withAndroidTV.js": {
+    "mtime": 1796430881.1920898,
+    "seen": 1796735364.5309653,
+    "ast_hash": "e3b0f46cdd52eb3e81bae02be6c8b8ba",
+    "semantic_hash": "e3b0f46cdd52eb3e81bae02be6c8b8ba"
+  },
+  "plugins/withAndroidTV/app.plugin.js": {
+    "mtime": 1794870520.0405684,
+    "seen": 1796735364.5309675,
+    "ast_hash": "83e470a22995ea9ae2582128b9d3910b",
+    "semantic_hash": "83e470a22995ea9ae2582128b9d3910b"
+  },
+  "plugins/withCleartextTraffic.js": {
+    "mtime": 1794870504.7206163,
+    "seen": 1796735364.5309696,
+    "ast_hash": "de9e49ffe95319834fcb4c37881d5d0e",
+    "semantic_hash": "de9e49ffe95319834fcb4c37881d5d0e"
+  },
+  "plugins/withCleartextTraffic/app.plugin.js": {
+    "mtime": 1794870514.6382868,
+    "seen": 1796735364.530972,
+    "ast_hash": "05e4bd3e1f75d18ae9c823287e95071e",
+    "semantic_hash": "05e4bd3e1f75d18ae9c823287e95071e"
+  },
+  "src/components/common/EnrichedPosterImage.tsx": {
+    "mtime": 1795523196.0750568,
+    "seen": 1796735364.530974,
+    "ast_hash": "89237f38899ee8cb901a9ded34d6baf2",
+    "semantic_hash": "89237f38899ee8cb901a9ded34d6baf2"
+  },
+  "src/components/tv/FocusableButton.tsx": {
+    "mtime": 1795272720.1411905,
+    "seen": 1796735364.5309763,
+    "ast_hash": "5fecdaaeb532616907d2a646a8614d8f",
+    "semantic_hash": "5fecdaaeb532616907d2a646a8614d8f"
+  },
+  "src/components/tv/FocusableCard.tsx": {
+    "mtime": 1796665910.9407911,
+    "seen": 1796735364.5309782,
+    "ast_hash": "9d1b399eb9d9939ed3694d6745ed68e3",
+    "semantic_hash": "9d1b399eb9d9939ed3694d6745ed68e3"
+  },
+  "src/components/tv/FocusablePill.tsx": {
+    "mtime": 1795523209.015781,
+    "seen": 1796735364.5309806,
+    "ast_hash": "96d5ceb1a41c8e11fd3fcd8f878084c7",
+    "semantic_hash": "96d5ceb1a41c8e11fd3fcd8f878084c7"
+  },
+  "src/components/tv/TVBackButton.tsx": {
+    "mtime": 1795523221.7430582,
+    "seen": 1796735364.5309827,
+    "ast_hash": "b066d3a0b2e4a9b16d3543fd13cad55e",
+    "semantic_hash": "b066d3a0b2e4a9b16d3543fd13cad55e"
+  },
+  "src/components/tv/TVCategoryBrandCard.tsx": {
+    "mtime": 1795273865.4067392,
+    "seen": 1796735364.5309846,
+    "ast_hash": "49c7f36dae01fb7efcd9302ad6a36f81",
+    "semantic_hash": "49c7f36dae01fb7efcd9302ad6a36f81"
+  },
+  "src/components/tv/TVHeader.tsx": {
+    "mtime": 1795523234.0663748,
+    "seen": 1796735364.5309868,
+    "ast_hash": "5a708c17a7cb899185cc1715b3618090",
+    "semantic_hash": "5a708c17a7cb899185cc1715b3618090"
+  },
+  "src/components/tv/TVLiveOSD.tsx": {
+    "mtime": 1796482307.4285235,
+    "seen": 1796735364.5309887,
+    "ast_hash": "1129ed440725023e572e42dfeb9097c4",
+    "semantic_hash": "1129ed440725023e572e42dfeb9097c4"
+  },
+  "src/components/tv/TVMovieDetailsModal.tsx": {
+    "mtime": 1796493689.5905285,
+    "seen": 1796735364.530991,
+    "ast_hash": "5c63e8fcea1a5fa5e35345f6a2635d06",
+    "semantic_hash": "5c63e8fcea1a5fa5e35345f6a2635d06"
+  },
+  "src/components/tv/TVSidebar.tsx": {
+    "mtime": 1796481751.6956234,
+    "seen": 1796735364.5309932,
+    "ast_hash": "95a6d72d19f42e72d72718cd0513965e",
+    "semantic_hash": "95a6d72d19f42e72d72718cd0513965e"
+  },
+  "src/components/tv/TVVodFilterHeader.tsx": {
+    "mtime": 1796665910.9057512,
+    "seen": 1796735364.5309951,
+    "ast_hash": "69b86ca92006bcfad86d0905100d2504",
+    "semantic_hash": "69b86ca92006bcfad86d0905100d2504"
+  },
+  "src/services/backendApi.ts": {
+    "mtime": 1796648414.5017033,
+    "seen": 1796735364.5309973,
+    "ast_hash": "0b3c3ba849db8ccd504519d8f7b77505",
+    "semantic_hash": "0b3c3ba849db8ccd504519d8f7b77505"
+  },
+  "src/services/epgParser.ts": {
+    "mtime": 1794702755.2911365,
+    "seen": 1796735364.5309992,
+    "ast_hash": "be84372fc33d7390a3671eafab72f8ad",
+    "semantic_hash": "be84372fc33d7390a3671eafab72f8ad"
+  },
+  "src/services/iptvVersions.ts": {
+    "mtime": 1796391459.6366763,
+    "seen": 1796735364.5310013,
+    "ast_hash": "f2900226b046ff329f08d77a01ca763f",
+    "semantic_hash": "f2900226b046ff329f08d77a01ca763f"
+  },
+  "src/services/linkParser.ts": {
+    "mtime": 1794748187.3014436,
+    "seen": 1796735364.5310035,
+    "ast_hash": "a58dd4501627576044a9b90ada2c3b31",
+    "semantic_hash": "a58dd4501627576044a9b90ada2c3b31"
+  },
+  "src/services/m3uParser.ts": {
+    "mtime": 1794747786.3042767,
+    "seen": 1796735364.5310056,
+    "ast_hash": "d39badeab913cfe755a6341bcd64d224",
+    "semantic_hash": "d39badeab913cfe755a6341bcd64d224"
+  },
+  "src/services/metadataEnricher.ts": {
+    "mtime": 1796391459.744785,
+    "seen": 1796735364.531008,
+    "ast_hash": "a8fb5203df3db5aa7077037181dd4f1c",
+    "semantic_hash": "a8fb5203df3db5aa7077037181dd4f1c"
+  },
+  "src/services/storage.ts": {
+    "mtime": 1796412366.9315262,
+    "seen": 1796735364.5310104,
+    "ast_hash": "fa066d71a54ff7fa7b8f8c8f53ec6286",
+    "semantic_hash": "fa066d71a54ff7fa7b8f8c8f53ec6286"
+  },
+  "src/services/xtreamClient.ts": {
+    "mtime": 1796493689.4299257,
+    "seen": 1796735364.5310123,
+    "ast_hash": "3888428b888dc7047064c2c04da3e4c7",
+    "semantic_hash": "3888428b888dc7047064c2c04da3e4c7"
+  },
+  "src/theme/colors.ts": {
+    "mtime": 1795272694.963282,
+    "seen": 1796735364.5310147,
+    "ast_hash": "0166db4706e7e30e2442cc75b855d0a0",
+    "semantic_hash": "0166db4706e7e30e2442cc75b855d0a0"
+  },
+  "src/theme/index.ts": {
+    "mtime": 1795009667.0940351,
+    "seen": 1796735364.531017,
+    "ast_hash": "d49a8120e76cf8d0b32b89b9a5a0774e",
+    "semantic_hash": "d49a8120e76cf8d0b32b89b9a5a0774e"
+  },
+  "src/theme/tvTheme.ts": {
+    "mtime": 1795355369.7617538,
+    "seen": 1796735364.5310192,
+    "ast_hash": "be41f4faf59075b395dccf46f581d43b",
+    "semantic_hash": "be41f4faf59075b395dccf46f581d43b"
+  },
+  "src/types/iptv.ts": {
+    "mtime": 1796486273.3915725,
+    "seen": 1796735364.5310216,
+    "ast_hash": "8f8606cce040d1cba99789ab3b5067c2",
+    "semantic_hash": "8f8606cce040d1cba99789ab3b5067c2"
+  },
+  "src/utils/categoryFormatter.ts": {
+    "mtime": 1795031001.7308354,
+    "seen": 1796735364.5310235,
+    "ast_hash": "9ee38fc528402f5b88a68f8d6264b289",
+    "semantic_hash": "9ee38fc528402f5b88a68f8d6264b289"
+  },
+  "tsconfig.json": {
+    "mtime": 1796390604.1129947,
+    "seen": 1796735364.531026,
+    "ast_hash": "8c29b873b02b3d4b1f081aac272bc6d8",
+    "semantic_hash": "8c29b873b02b3d4b1f081aac272bc6d8"
+  },
+  "PROJECT.md": {
+    "mtime": 1796413412.2349708,
+    "seen": 1796735364.531028,
+    "ast_hash": "15d9082e0d8cb3178c6a48a568979507",
+    "semantic_hash": "15d9082e0d8cb3178c6a48a568979507"
+  },
+  "README.md": {
+    "mtime": 1794771193.3013082,
+    "seen": 1796735364.53103,
+    "ast_hash": "c9a2d8626694b19590f39d9030e5d525",
+    "semantic_hash": "c9a2d8626694b19590f39d9030e5d525"
+  },
+  "assets/android-icon-background.png": {
+    "mtime": 1796411585.4073193,
+    "seen": 1796735364.5310323,
+    "ast_hash": "3ebf3bc9d3e1f2550ce3680bb340bbd6",
+    "semantic_hash": "3ebf3bc9d3e1f2550ce3680bb340bbd6"
+  },
+  "assets/android-icon-foreground.png": {
+    "mtime": 1796411646.35768,
+    "seen": 1796735364.5310345,
+    "ast_hash": "7135422f35cb2b47e7c489fe8be53786",
+    "semantic_hash": "7135422f35cb2b47e7c489fe8be53786"
+  },
+  "assets/android-icon-monochrome.png": {
+    "mtime": 1794687417.67648,
+    "seen": 1796735364.5310383,
+    "ast_hash": "1e097dab989759fc0b69440092ca22cd",
+    "semantic_hash": "1e097dab989759fc0b69440092ca22cd"
+  },
+  "assets/emblem_transparent.png": {
+    "mtime": 1794837511.007646,
+    "seen": 1796735364.5310402,
+    "ast_hash": "840a7a1362ec69c2cdaa2fcfcd253d2e",
+    "semantic_hash": "840a7a1362ec69c2cdaa2fcfcd253d2e"
+  },
+  "assets/favicon.png": {
+    "mtime": 1796411646.7344918,
+    "seen": 1796735364.5310576,
+    "ast_hash": "b224d0908a49bfac584898345cd0a691",
+    "semantic_hash": "b224d0908a49bfac584898345cd0a691"
+  },
+  "assets/icon.png": {
+    "mtime": 1796411645.9041216,
+    "seen": 1796735364.5310597,
+    "ast_hash": "c70b4010f1888af0aac45e6786dc3a0c",
+    "semantic_hash": "c70b4010f1888af0aac45e6786dc3a0c"
+  },
+  "assets/logo_silver.png": {
+    "mtime": 1795367728.142883,
+    "seen": 1796735364.5310616,
+    "ast_hash": "ab0a856e864c6fe10c43630f494d168d",
+    "semantic_hash": "ab0a856e864c6fe10c43630f494d168d"
+  },
+  "assets/splash-icon.png": {
+    "mtime": 1795360973.6474972,
+    "seen": 1796735364.5310638,
+    "ast_hash": "5e562fcfbbfa4a366a51ad721f729106",
+    "semantic_hash": "5e562fcfbbfa4a366a51ad721f729106"
+  },
+  "assets/splash_screen.png": {
+    "mtime": 1795360973.6221786,
+    "seen": 1796735364.531082,
+    "ast_hash": "5e562fcfbbfa4a366a51ad721f729106",
+    "semantic_hash": "5e562fcfbbfa4a366a51ad721f729106"
+  },
+  "assets/tv_banner.png": {
+    "mtime": 1796411585.842178,
+    "seen": 1796735364.5310843,
+    "ast_hash": "f75721ed7ef9e631c9f06a0a5efc8169",
+    "semantic_hash": "f75721ed7ef9e631c9f06a0a5efc8169"
+  }
+}

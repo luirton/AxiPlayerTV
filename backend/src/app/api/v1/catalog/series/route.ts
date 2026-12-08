@@ -1,5 +1,9 @@
+import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { resolveProfileContext } from '@/lib/authContext';
+import { extractCanonicalGenres } from '@/engines/catalogClassifierEngine';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function toSafeSeriesNumericId(serverIdx: number, rawSeriesId: string): number {
   const num = Number(rawSeriesId);
@@ -14,7 +18,26 @@ function toSafeSeriesNumericId(serverIdx: number, rawSeriesId: string): number {
   return Math.abs(hash) || 1;
 }
 
+function applyYearFilter(query: any, yearParam: string) {
+  if (!yearParam || yearParam === 'all') return query;
+  if (yearParam === 'classic') {
+    return query.lte('release_year', 2009);
+  }
+  const rangeMatch = yearParam.match(/^(\d{4})-(\d{4})$/);
+  if (rangeMatch) {
+    const minY = Number(rangeMatch[1]);
+    const maxY = Number(rangeMatch[2]);
+    return query.gte('release_year', Math.min(minY, maxY)).lte('release_year', Math.max(minY, maxY));
+  }
+  const singleYear = Number(yearParam);
+  if (!isNaN(singleYear) && singleYear >= 1900 && singleYear <= 2100) {
+    return query.eq('release_year', singleYear);
+  }
+  return query;
+}
+
 export async function GET(req: Request) {
+  const startedAt = performance.now();
   try {
     const ctx = await resolveProfileContext(req);
     if (!ctx) {
@@ -26,15 +49,49 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url);
     const categoryParam = url.searchParams.get('categoryId') || '';
+    const genresParam = (url.searchParams.get('genres') || '').trim();
+    const yearParam = (url.searchParams.get('year') || '').trim();
     const sort = url.searchParams.get('sort') || 'default';
-    const limit = Math.min(4000, Math.max(1, Number(url.searchParams.get('limit') || 1500)));
+    const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit') || 2500)));
+
+    const rawGenresList = genresParam
+      ? genresParam
+          .split(',')
+          .map((g) => g.normalize('NFC').trim())
+          .filter(Boolean)
+      : [];
+
+    const selectedGenres = Array.from(
+      new Set(
+        rawGenresList.flatMap((g) => {
+          const canonical = extractCanonicalGenres(g);
+          return canonical.length > 0 ? canonical : [g.normalize('NFC')];
+        })
+      )
+    );
 
     const db = getSupabaseAdmin();
     let categoryUuids: string[] | null = null;
+    let smartCategoryNames: string[] = [];
+    let allowAdult = false;
 
-    if (categoryParam && categoryParam !== 'all' && categoryParam !== 'favorites') {
+    if (categoryParam.startsWith('smart:')) {
+      smartCategoryNames = categoryParam
+        .slice(6)
+        .split('|')
+        .map((s) => s.normalize('NFC').trim())
+        .filter(Boolean)
+        .map((s) => (s === 'Animes & Crunchyroll' ? 'Animes' : s));
+
+      if (smartCategoryNames.includes('Adulto (+18)')) {
+        allowAdult = true;
+      }
+    } else if (categoryParam && categoryParam !== 'all' && categoryParam !== 'favorites') {
       if (categoryParam.startsWith('norm:')) {
         const normName = categoryParam.slice(5);
+        if (/\b(xxx|adulto|adultos|erotico|porn)\b/i.test(normName)) {
+          allowAdult = true;
+        }
         const { data: catRows } = await db
           .from('categories')
           .select('id')
@@ -43,39 +100,71 @@ export async function GET(req: Request) {
           .eq('normalized_name', normName);
         categoryUuids = (catRows || []).map((c: any) => c.id);
       } else {
+        const isUuid = UUID_REGEX.test(categoryParam);
         const { data: catRows } = await db
           .from('categories')
-          .select('id')
+          .select('id, normalized_name')
           .in('server_id', ctx.enabledServerIds)
           .eq('media_type', 'series')
-          .or(`id.eq.${categoryParam},external_id.eq.${categoryParam}`);
+          .or(isUuid ? `id.eq.${categoryParam},external_id.eq.${categoryParam}` : `external_id.eq.${categoryParam}`);
         categoryUuids = (catRows || []).map((c: any) => c.id);
+        if ((catRows || []).some((c: any) => /\b(xxx|adulto|adultos|erotico|porn)\b/i.test(c.normalized_name || ''))) {
+          allowAdult = true;
+        }
       }
 
-      if (categoryUuids.length === 0) {
+      if (!categoryUuids || categoryUuids.length === 0) {
         return Response.json({ ok: true, series: [] });
       }
     }
 
-    let query = db
-      .from('series')
-      .select('*, meta:media_metadata_cache(poster_url, rating, plot, backdrop_url)')
-      .in('server_id', ctx.enabledServerIds);
+    const buildSeriesQuery = () => {
+      let q = db
+        .from('series')
+        .select('*, meta:media_metadata_cache(poster_url, rating, plot, backdrop_url, genres, year_int)')
+        .in('server_id', ctx.enabledServerIds);
 
-    if (categoryUuids) {
-      query = query.in('category_id', categoryUuids);
+      if (!allowAdult) {
+        q = q.eq('is_adult', false);
+      } else if (smartCategoryNames.includes('Adulto (+18)')) {
+        q = q.eq('is_adult', true);
+      }
+
+      const nonAdultSmartNames = smartCategoryNames.filter((s) => s !== 'Adulto (+18)');
+      if (nonAdultSmartNames.length > 0) {
+        q = q.contains('smart_categories', nonAdultSmartNames);
+      } else if (categoryUuids) {
+        q = q.in('category_id', categoryUuids);
+      }
+
+      if (selectedGenres.length > 0) {
+        q = q.contains('genres', selectedGenres);
+      }
+
+      q = applyYearFilter(q, yearParam);
+
+      if (sort === 'asc') {
+        q = q.order('title', { ascending: true });
+      } else if (sort === 'desc') {
+        q = q.order('title', { ascending: false });
+      } else if (sort === 'year_desc') {
+        q = q.order('release_year', { ascending: false, nullsFirst: false });
+      } else {
+        q = q.order('sort_order', { ascending: true });
+      }
+      return q;
+    };
+
+    const rows: any[] = [];
+    const pageSize = 1000;
+    for (let offset = 0; offset < limit; offset += pageSize) {
+      const end = Math.min(offset + pageSize - 1, limit - 1);
+      const { data: page, error } = await buildSeriesQuery().range(offset, end);
+      if (error) throw new Error(error.message);
+      if (!page || page.length === 0) break;
+      rows.push(...page);
+      if (page.length < end - offset + 1) break;
     }
-
-    if (sort === 'asc') {
-      query = query.order('title', { ascending: true });
-    } else if (sort === 'desc') {
-      query = query.order('title', { ascending: false });
-    } else {
-      query = query.order('sort_order', { ascending: true });
-    }
-
-    const { data: rows, error } = await query.limit(limit);
-    if (error) throw new Error(error.message);
 
     const serverIndexMap = new Map<string, number>();
     ctx.enabledServerIds.forEach((id, idx) => serverIndexMap.set(id, idx));
@@ -89,21 +178,29 @@ export async function GET(req: Request) {
 
       const srvIdx = serverIndexMap.get(r.server_id) || 0;
       const safeId = toSafeSeriesNumericId(srvIdx, r.external_series_id);
-      const dedupeKey = multiServer
-        ? `${r.normalized_title}|${r.release_year || ''}`
-        : `${r.server_id}:${r.external_series_id}`;
+      const resolvedYear = r.release_year || r.meta?.year_int || null;
+      const dedupeKey =
+        multiServer || smartCategoryNames.length > 0 || selectedGenres.length > 0 || yearParam
+          ? `${r.normalized_title}|${resolvedYear || ''}`
+          : `${r.server_id}:${r.external_series_id}`;
 
       const candidateRank = 100 - acc.priority;
       const existing = dedupedMap.get(dedupeKey);
+      const rowGenres: string[] = Array.isArray(r.genres) ? r.genres : [];
+      const rowSmartCats: string[] = Array.isArray(r.smart_categories) ? r.smart_categories : [];
 
       if (!existing || candidateRank > existing._rank) {
         const cover = r.poster_url || r.meta?.poster_url || '';
         const backdrop = r.backdrop_url || r.meta?.backdrop_url || '';
         const rating = r.rating ? String(r.rating) : r.meta?.rating || '0';
+        const mergedGenres = existing
+          ? Array.from(new Set([...(existing.genres || []), ...rowGenres]))
+          : rowGenres;
 
         dedupedMap.set(dedupeKey, {
-          num: dedupedMap.size + 1,
+          num: existing ? existing.num : dedupedMap.size + 1,
           name: r.raw_name,
+          title: r.title,
           series_id: safeId,
           series_uuid: r.id,
           raw_series_id: r.external_series_id,
@@ -113,8 +210,11 @@ export async function GET(req: Request) {
           plot: r.plot || r.meta?.plot || '',
           cast: r.cast_names || '',
           director: r.director || '',
-          genre: r.genre || '',
-          releaseDate: r.release_year ? String(r.release_year) : '',
+          genre: mergedGenres.length > 0 ? mergedGenres.join(', ') : r.genre || '',
+          genres: mergedGenres,
+          smart_categories: rowSmartCats,
+          release_year: resolvedYear,
+          releaseDate: resolvedYear ? String(resolvedYear) : '',
           last_modified: r.last_modified || '',
           rating,
           rating_5based: Number(rating) ? Number((Number(rating) / 2).toFixed(1)) : 0,
@@ -123,13 +223,31 @@ export async function GET(req: Request) {
           category_id: categoryParam || String(r.category_id || ''),
           _rank: candidateRank,
         });
+      } else if (existing && rowGenres.length > 0) {
+        existing.genres = Array.from(new Set([...(existing.genres || []), ...rowGenres]));
+        existing.genre = existing.genres.join(', ');
       }
     }
 
     const series = Array.from(dedupedMap.values()).map(({ _rank, ...item }) => item);
+    metric('catalog.series.requests', 1, {
+      filtered_genre: String(selectedGenres.length > 0),
+      filtered_year: String(Boolean(yearParam)),
+      smart_view: String(smartCategoryNames.length > 0),
+      outcome: 'success',
+    });
+
     return Response.json({ ok: true, series });
   } catch (err: any) {
+    metric('catalog.series.requests', 1, {
+      filtered_genre: 'false',
+      filtered_year: 'false',
+      smart_view: 'false',
+      outcome: 'error',
+    });
     console.error('Error in GET /api/v1/catalog/series:', err);
     return Response.json({ ok: false, error: err?.message || 'Erro ao buscar séries' }, { status: 500 });
+  } finally {
+    metric('catalog.series.duration_ms', performance.now() - startedAt);
   }
 }

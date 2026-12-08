@@ -194,31 +194,52 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
   const infoData = vodInfo?.info || {};
   const movieData = vodInfo?.movie_data || {};
 
-  const title = movie.name;
+  const title = movie.title || movie.name;
   const rating =
     infoData.rating ||
     enrichedMeta?.rating ||
     (movie.rating_5based ? (Number(movie.rating_5based) * 2).toFixed(1) : '8.2');
   const year =
+    (movie.release_year ? String(movie.release_year) : '') ||
+    (infoData.release_year ? String(infoData.release_year) : '') ||
     infoData.releasedate?.slice(0, 4) ||
     enrichedMeta?.year ||
-    '2026';
+    'Catálogo';
   const synopsis =
+    movie.plot ||
     infoData.plot ||
     enrichedMeta?.plot ||
     infoData.description ||
     'Acompanhe esta grande produção cinematográfica com áudio multicanal e alta definição sem travamentos.';
   const backdrop =
+    movie.backdrop_url ||
     infoData.backdrop_path?.[0] ||
     enrichedMeta?.backdrop ||
     infoData.movie_image ||
     movie.stream_icon;
-  const rawGenre = infoData.genre || enrichedMeta?.genre || currentCategoryName || 'Cinema TV, Comédia';
-  const genres = rawGenre
-    .split(/[,/•]/)
-    .map((g: string) => g.trim())
-    .filter((g: string) => g.length > 0)
-    .slice(0, 3);
+
+  const serverGenres: string[] = Array.from(
+    new Set([
+      ...(movie.genres || []),
+      ...(Array.isArray(infoData.genres) ? infoData.genres : []),
+    ])
+  );
+  const genres =
+    serverGenres.length > 0
+      ? serverGenres.slice(0, 5)
+      : (infoData.genre || enrichedMeta?.genre || currentCategoryName || 'Cinema TV')
+          .split(/[,/•]/)
+          .map((g: string) => g.trim())
+          .filter((g: string) => g.length > 0)
+          .slice(0, 4);
+  const smartBadges: string[] = Array.from(
+    new Set([
+      ...(movie.smart_categories || []),
+      ...(Array.isArray(infoData.smart_categories) ? infoData.smart_categories : []),
+    ])
+  )
+    .filter((c) => c !== 'Catálogo Geral')
+    .slice(0, 2);
 
   const trailerId = infoData.youtube_trailer || '';
 
@@ -347,10 +368,15 @@ export const TVMovieDetailsModal: React.FC<TVMovieDetailsModalProps> = ({
                 {synopsis}
               </Text>
 
-              {/* Tags: [ Cinema TV ] [ Comédia ] */}
+              {/* Tags: Categorias Inteligentes + Múltiplos Gêneros + Exercício */}
               <View style={styles.genreRow}>
+                {smartBadges.map((sc: string, idx: number) => (
+                  <View key={`sc-${idx}`} style={[styles.genreChip, { borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.16)' }]}>
+                    <Text style={[styles.genreChipText, { color: '#38BDF8', fontWeight: '800' }]}>{sc}</Text>
+                  </View>
+                ))}
                 {genres.map((genre: string, idx: number) => (
-                  <View key={idx} style={styles.genreChip}>
+                  <View key={`gn-${idx}`} style={styles.genreChip}>
                     <Text style={styles.genreChipText}>{genre}</Text>
                   </View>
                 ))}

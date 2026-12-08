@@ -489,10 +489,11 @@ export default function TVSettingsScreen() {
       xtreamClient.setCredentials(profile.serverUrl, profile.username, profile.password);
       await XtreamClient.clearPersistentCache();
 
-      // Dispara ressincronização completa dos servidores ativos no Supabase via Vercel
+      // Dispara ressincronização completa dos servidores ativos no Supabase via Vercel + Motor Inteligente
       await backendApi.forceSyncReload(true).catch((e) => {
         console.warn('Aviso ao forçar sync na nuvem:', e);
       });
+      backendApi.triggerCatalogClassification(false).catch(() => {});
 
       // Atualiza também os dados da conta / expiração
       try {

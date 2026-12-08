@@ -9,6 +9,7 @@ import {
   persistCatalogToSupabase,
   syncM3uPlaylistToSupabase,
 } from './m3uStreamEngine';
+import { runServerClassificationEngine } from './catalogClassifierEngine';
 
 const IPTV_HEADERS = {
   'User-Agent': 'IPTVSmartersPro/1.0.0 (Linux; Android; TV)',
@@ -184,6 +185,7 @@ export async function syncServerCatalog(account: ActiveAccountContext): Promise<
         ext: String(mv.container_extension || 'mp4'),
         raw_name: String(mv.name || `Filme ${mv.stream_id}`),
         poster_url: mv.stream_icon || null,
+        genre: mv.genre ? String(mv.genre) : null,
         rating: mv.rating ? Number(mv.rating) : null,
         added_at: mv.added ? String(mv.added) : null,
         direct_url: null,
@@ -221,11 +223,18 @@ export async function syncServerCatalog(account: ActiveAccountContext): Promise<
       }
     }
 
+    // Executa automaticamente o Motor Inteligente (Reconciliação Cruzada + Enriquecimento de Gêneros e Ano)
+    try {
+      await runServerClassificationEngine(serverId, { enrichExternalBatchSize: 50 });
+    } catch (classErr) {
+      console.warn('[XtreamSync] Aviso no motor inteligente pós-sync:', classErr);
+    }
+
     await db
       .from('iptv_servers')
       .update({
         sync_status: 'ready',
-        sync_message: 'Catálogo sincronizado com sucesso',
+        sync_message: 'Catálogo sincronizado e classificado com sucesso',
         item_counts: counts,
         last_synced_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

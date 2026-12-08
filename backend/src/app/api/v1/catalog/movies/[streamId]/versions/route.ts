@@ -52,14 +52,25 @@ export async function GET(
     ]);
 
     const acc = movieRow ? ctx.serverToAccountMap.get(movieRow.server_id) : ctx.enabledAccounts[0];
+    const resolvedGenres: string[] = Array.from(
+      new Set([...(Array.isArray(movieRow?.genres) ? movieRow.genres : []), ...(enriched?.genres || [])])
+    );
+    const resolvedSmartCats: string[] = Array.isArray(movieRow?.smart_categories) ? movieRow.smart_categories : [];
+    const resolvedYear = movieRow?.release_year
+      ? String(movieRow.release_year)
+      : enriched?.year || '';
+
     const movieInfo = movieRow && acc
       ? {
           info: {
             movie_image: enriched?.poster || movieRow.poster_url || '',
             backdrop_path: enriched?.backdrop ? [enriched.backdrop] : movieRow.backdrop_url ? [movieRow.backdrop_url] : [],
             plot: enriched?.plot || movieRow.plot || '',
-            genre: enriched?.genre || movieRow.genre || '',
-            releasedate: enriched?.year || (movieRow.release_year ? String(movieRow.release_year) : ''),
+            genre: resolvedGenres.length > 0 ? resolvedGenres.join(', ') : enriched?.genre || movieRow.genre || '',
+            genres: resolvedGenres,
+            smart_categories: resolvedSmartCats,
+            releasedate: resolvedYear,
+            release_year: movieRow.release_year || (resolvedYear ? Number(resolvedYear) : null),
             rating: enriched?.rating || (movieRow.rating ? String(movieRow.rating) : ''),
             name: movieRow.raw_name,
           },

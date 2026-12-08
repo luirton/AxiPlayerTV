@@ -1,6 +1,8 @@
+import { waitUntil, metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { resolveProfileContext } from '@/lib/authContext';
 import { persistCatalogToSupabase } from '@/engines/m3uStreamEngine';
+import { runServerClassificationEngine } from '@/engines/catalogClassifierEngine';
 
 export const maxDuration = 300;
 
@@ -52,6 +54,14 @@ export async function POST(req: Request) {
           updated_at: new Date().toISOString(),
         })
         .eq('id', targetServerId);
+
+      // Dispara automaticamente o Motor Inteligente para classificar filmes/séries da nova lista em background!
+      waitUntil(
+        runServerClassificationEngine(targetServerId, { enrichExternalBatchSize: 60 }).catch((e) =>
+          console.warn('[PushBatch] Erro no motor inteligente:', e)
+        )
+      );
+      metric('iptv.push_batch.completed', 1, { outcome: 'success' });
     }
 
     return Response.json({ ok: true, batchCounts: counts });

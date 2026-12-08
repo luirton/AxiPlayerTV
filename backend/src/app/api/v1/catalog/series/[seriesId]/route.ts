@@ -141,6 +141,11 @@ export async function GET(
 
     const cover = seriesRow.poster_url || enriched?.poster || '';
     const backdrop = seriesRow.backdrop_url || enriched?.backdrop || '';
+    const resolvedGenres: string[] = Array.from(
+      new Set([...(Array.isArray(seriesRow.genres) ? seriesRow.genres : []), ...(enriched?.genres || [])])
+    );
+    const resolvedSmartCats: string[] = Array.isArray(seriesRow.smart_categories) ? seriesRow.smart_categories : [];
+    const resolvedYear = seriesRow.release_year ? String(seriesRow.release_year) : enriched?.year || '';
 
     return Response.json({
       ok: true,
@@ -152,8 +157,11 @@ export async function GET(
           plot: seriesRow.plot || enriched?.plot || '',
           cast: seriesRow.cast_names || '',
           director: seriesRow.director || '',
-          genre: seriesRow.genre || enriched?.genre || '',
-          releaseDate: seriesRow.release_year ? String(seriesRow.release_year) : enriched?.year || '',
+          genre: resolvedGenres.length > 0 ? resolvedGenres.join(', ') : seriesRow.genre || enriched?.genre || '',
+          genres: resolvedGenres,
+          smart_categories: resolvedSmartCats,
+          releaseDate: resolvedYear,
+          release_year: seriesRow.release_year || (resolvedYear ? Number(resolvedYear) : null),
           rating: seriesRow.rating ? String(seriesRow.rating) : enriched?.rating || '',
           backdrop_path: backdrop ? [backdrop] : [],
           youtube_trailer: seriesRow.youtube_trailer || '',

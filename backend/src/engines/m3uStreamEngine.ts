@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from '../lib/supabase';
 import { cleanCategoryName, normalizeText, normalizeServerUrl, parseMediaTitle } from '../lib/normalizer';
+import { classifyVodItemInstant } from './catalogClassifierEngine';
 
 export interface IngestCategoryInput {
   external_id: string;
@@ -26,6 +27,7 @@ export interface IngestMovieInput {
   ext: string;
   raw_name: string;
   poster_url: string | null;
+  genre?: string | null;
   rating: number | null;
   added_at: string | null;
   direct_url: string | null;
@@ -91,7 +93,7 @@ export async function persistCatalogToSupabase(
 ): Promise<{ live: number; movies: number; series: number }> {
   const db = getSupabaseAdmin();
 
-  // 1. Upsert categorias deduplicadas
+  // 1. Upsert categorias deduplicadas + cria fallback automático caso algum item referencie category_id omitido pelo painel IPTV
   const catDedupe = new Map<string, any>();
   for (const c of payload.categories) {
     const { cleanName, normalizedName } = cleanCategoryName(c.raw_name, c.media_type);
@@ -108,18 +110,64 @@ export async function persistCatalogToSupabase(
       });
     }
   }
+
+  // Busca mapa existente paginado em blocos de 1000 (contorna limite padrão de 1000 linhas do PostgREST)
+  const fetchAllServerCategories = async () => {
+    const all: any[] = [];
+    let offset = 0;
+    const pageSize = 1000;
+    while (true) {
+      const { data: page } = await db
+        .from('categories')
+        .select('id, media_type, external_id, raw_name')
+        .eq('server_id', serverId)
+        .range(offset, offset + pageSize - 1);
+      if (!page || page.length === 0) break;
+      all.push(...page);
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
+    return all;
+  };
+
+  let existingCats = catDedupe.size === 0 ? await fetchAllServerCategories() : [];
+  const knownKeys = new Set<string>([
+    ...Array.from(catDedupe.keys()),
+    ...existingCats.map((r: any) => `${r.media_type}:${r.external_id}`),
+  ]);
+
+  const ensureFallbackCat = (mediaType: 'live' | 'movie' | 'series', extId: string) => {
+    const cleanExt = String(extId || '').trim();
+    if (!cleanExt) return;
+    const key = `${mediaType}:${cleanExt}`;
+    if (!knownKeys.has(key)) {
+      knownKeys.add(key);
+      catDedupe.set(key, {
+        server_id: serverId,
+        external_id: cleanExt,
+        media_type: mediaType,
+        raw_name: 'Outras Categorias',
+        clean_name: 'Outras Categorias',
+        normalized_name: 'outras categorias',
+        sort_order: 9999,
+      });
+    }
+  };
+
+  for (const ch of payload.liveChannels) ensureFallbackCat('live', ch.external_category_id);
+  for (const mv of payload.movies) ensureFallbackCat('movie', mv.external_category_id);
+  for (const sr of payload.seriesList) ensureFallbackCat('series', sr.external_category_id);
+
   await batchUpsert('categories', Array.from(catDedupe.values()), 'server_id,media_type,external_id', 500);
 
-  // Busca mapa (media_type:external_id -> category uuid)
-  const { data: dbCategories } = await db
-    .from('categories')
-    .select('id, media_type, external_id')
-    .eq('server_id', serverId)
-    .limit(10000);
+  const dbCategories = catDedupe.size > 0 ? await fetchAllServerCategories() : existingCats;
 
   const catUuidMap = new Map<string, string>();
+  const catRawNameMap = new Map<string, string>();
   for (const row of dbCategories || []) {
-    catUuidMap.set(`${row.media_type}:${row.external_id}`, row.id);
+    const mapKey = `${row.media_type}:${row.external_id}`;
+    catUuidMap.set(mapKey, row.id);
+    catRawNameMap.set(mapKey, row.raw_name || '');
   }
 
   // 2. Upsert Canais Ao Vivo
@@ -144,23 +192,38 @@ export async function persistCatalogToSupabase(
   }
   await batchUpsert('live_channels', Array.from(liveDedupe.values()), 'server_id,stream_id', 800);
 
-  // 3. Upsert Filmes VOD
+  // 3. Upsert Filmes VOD (já com Camada 1 do Motor Inteligente em memória)
   const movieDedupe = new Map<string, any>();
   for (const mv of payload.movies) {
     const parsed = parseMediaTitle(mv.raw_name);
+    const catKey = `movie:${mv.external_category_id}`;
+    const instantClass = classifyVodItemInstant({
+      categoryRawName: catRawNameMap.get(catKey) || '',
+      rawTitle: mv.raw_name,
+      rawGenre: mv.genre || null,
+      qualityTag: parsed.qualityTag,
+      audioTag: parsed.audioTag,
+      parsedYear: parsed.releaseYear,
+    });
+
     movieDedupe.set(String(mv.stream_id), {
       server_id: serverId,
-      category_id: catUuidMap.get(`movie:${mv.external_category_id}`) || null,
+      category_id: catUuidMap.get(catKey) || null,
       external_category_id: String(mv.external_category_id || ''),
       stream_id: String(mv.stream_id),
       ext: mv.ext || 'mp4',
       raw_name: mv.raw_name,
       title: parsed.cleanTitle,
       normalized_title: parsed.normalizedTitle,
-      release_year: parsed.releaseYear,
+      release_year: instantClass.releaseYear,
       quality_tag: parsed.qualityTag,
       audio_tag: parsed.audioTag,
       poster_url: mv.poster_url || null,
+      genre: instantClass.genres.length > 0 ? instantClass.genres.join(', ') : null,
+      genres: instantClass.genres,
+      smart_categories: instantClass.smartCategories,
+      is_adult: instantClass.isAdult,
+      classification_status: instantClass.classificationStatus,
       rating: mv.rating !== null && !isNaN(Number(mv.rating)) ? Math.min(99.9, Math.max(0, Number(mv.rating))) : null,
       added_at: mv.added_at || null,
       direct_url: mv.direct_url || null,
@@ -169,23 +232,37 @@ export async function persistCatalogToSupabase(
   }
   await batchUpsert('vod_movies', Array.from(movieDedupe.values()), 'server_id,stream_id', 800);
 
-  // 4. Upsert Séries
+  // 4. Upsert Séries (já com Camada 1 do Motor Inteligente em memória)
   const seriesDedupe = new Map<string, any>();
   for (const sr of payload.seriesList) {
     const parsed = parseMediaTitle(sr.raw_name);
+    const catKey = `series:${sr.external_category_id}`;
+    const instantClass = classifyVodItemInstant({
+      categoryRawName: catRawNameMap.get(catKey) || '',
+      rawTitle: sr.raw_name,
+      rawGenre: sr.genre,
+      qualityTag: parsed.qualityTag,
+      audioTag: parsed.audioTag,
+      parsedYear: parsed.releaseYear,
+    });
+
     seriesDedupe.set(String(sr.external_series_id), {
       server_id: serverId,
-      category_id: catUuidMap.get(`series:${sr.external_category_id}`) || null,
+      category_id: catUuidMap.get(catKey) || null,
       external_category_id: String(sr.external_category_id || ''),
       external_series_id: String(sr.external_series_id),
       raw_name: sr.raw_name,
       title: parsed.cleanTitle,
       normalized_title: parsed.normalizedTitle,
-      release_year: parsed.releaseYear,
+      release_year: instantClass.releaseYear,
       poster_url: sr.poster_url || null,
       backdrop_url: sr.backdrop_url || null,
       plot: sr.plot || null,
-      genre: sr.genre || null,
+      genre: sr.genre || (instantClass.genres.length > 0 ? instantClass.genres.join(', ') : null),
+      genres: instantClass.genres,
+      smart_categories: instantClass.smartCategories,
+      is_adult: instantClass.isAdult,
+      classification_status: instantClass.classificationStatus,
       cast_names: sr.cast_names || null,
       director: sr.director || null,
       rating: sr.rating !== null && !isNaN(Number(sr.rating)) ? Math.min(99.9, Math.max(0, Number(sr.rating))) : null,

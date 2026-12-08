@@ -89,48 +89,67 @@ export default function TVHomeScreen() {
       // Initialize Xtream credentials
       xtreamClient.setCredentials(profile.serverUrl, profile.username, profile.password);
 
-      // Carga sob demanda por categoria: evita download maciço de JSON de 25MB+ no boot da TV
-      const [liveRes, vodCatsRes, seriesCatsRes] = await Promise.all([
+      // Carga sob demanda por Categorias Inteligentes: exibe streamings e categorias padronizadas na Home
+      const [liveRes, vodFacets, seriesFacets] = await Promise.all([
         xtreamClient.getLiveStreams().catch(() => []),
-        xtreamClient.getVodCategories().catch(() => []),
-        xtreamClient.getSeriesCategories().catch(() => []),
+        xtreamClient.getVodFacets('movie').catch(() => ({ categories: [], smartCategories: [], genres: [], years: [] })),
+        xtreamClient.getVodFacets('series').catch(() => ({ categories: [], smartCategories: [], genres: [], years: [] })),
       ]);
 
-      const allVodCats: Category[] = Array.isArray(vodCatsRes) ? vodCatsRes : [];
-      const allSeriesCats: Category[] = Array.isArray(seriesCatsRes) ? seriesCatsRes : [];
+      const allVodCats: Category[] = Array.isArray(vodFacets.categories) ? vodFacets.categories : [];
       setAvailableCategories(allVodCats);
 
-      // Limpa e normaliza os nomes das categorias de Filmes (ex: "Filmes | pedidos" -> "Pedidos")
-      const cleanVodList: CategoryItem[] = allVodCats
+      const vodSourceCats =
+        vodFacets.smartCategories.length > 0
+          ? vodFacets.smartCategories.filter((c) => c.category_name !== 'Adulto (+18)')
+          : allVodCats;
+
+      const cleanVodList: CategoryItem[] = vodSourceCats
         .map((c) => ({
           id: c.category_id,
           name: c.category_name,
-          cleanName: cleanCategoryName(c.category_name, 'movie'),
+          cleanName: c.category_id.startsWith('smart:') ? c.category_name : cleanCategoryName(c.category_name, 'movie'),
         }))
         .filter((c) => c.cleanName.length > 0)
         .slice(0, 30);
       setMovieCategories(cleanVodList);
 
-      // Limpa e normaliza os nomes das categorias de Séries (ex: "Séries | Dorama" -> "Dorama")
-      const cleanSeriesList: CategoryItem[] = allSeriesCats
+      const seriesSourceCats =
+        seriesFacets.smartCategories.length > 0
+          ? seriesFacets.smartCategories.filter((c) => c.category_name !== 'Adulto (+18)')
+          : Array.isArray(seriesFacets.categories)
+          ? seriesFacets.categories
+          : [];
+
+      const cleanSeriesList: CategoryItem[] = seriesSourceCats
         .map((c) => ({
           id: c.category_id,
           name: c.category_name,
-          cleanName: cleanCategoryName(c.category_name, 'series'),
+          cleanName: c.category_id.startsWith('smart:') ? c.category_name : cleanCategoryName(c.category_name, 'series'),
         }))
         .filter((c) => c.cleanName.length > 0)
         .slice(0, 30);
       setSeriesCategories(cleanSeriesList);
 
-      const firstVodCatId = allVodCats.length > 0 ? allVodCats[0].category_id : undefined;
-      const firstSeriesCatId = allSeriesCats.length > 0 ? allSeriesCats[0].category_id : undefined;
+      const firstVodCatId =
+        vodFacets.smartCategories.length > 0
+          ? 'smart:Lançamentos'
+          : allVodCats.length > 0
+          ? allVodCats[0].category_id
+          : undefined;
+      const firstSeriesCatId =
+        seriesFacets.smartCategories.length > 0
+          ? 'smart:Lançamentos'
+          : seriesFacets.categories.length > 0
+          ? seriesFacets.categories[0].category_id
+          : undefined;
 
       const [vodRes, seriesRes] = await Promise.all([
         firstVodCatId
-          ? xtreamClient.getVodStreams(firstVodCatId).catch(() => [])
+          ? xtreamClient.getVodStreamsFiltered({ categoryId: firstVodCatId }).catch(() => [])
           : xtreamClient.getVodStreams().catch(() => []),
         firstSeriesCatId
-          ? xtreamClient.getSeries(firstSeriesCatId).catch(() => [])
+          ? xtreamClient.getSeriesFiltered({ categoryId: firstSeriesCatId }).catch(() => [])
           : xtreamClient.getSeries().catch(() => []),
       ]);
 
@@ -255,7 +274,13 @@ export default function TVHomeScreen() {
                   </View>
                   <Text style={styles.heroRating}>⭐ {heroRating}</Text>
                   <Text style={styles.heroDot}>•</Text>
-                  <Text style={styles.heroYear}>2025</Text>
+                  <Text style={styles.heroYear}>{heroItem.release_year || 'Lançamento'}</Text>
+                  {heroItem.genres && heroItem.genres.length > 0 && (
+                    <>
+                      <Text style={styles.heroDot}>•</Text>
+                      <Text style={styles.heroYear}>{heroItem.genres.slice(0, 2).join(', ')}</Text>
+                    </>
+                  )}
                 </View>
 
                 <Text style={styles.heroTitle} numberOfLines={2}>

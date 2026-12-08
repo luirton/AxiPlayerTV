@@ -90,10 +90,12 @@ export const FocusableCard: React.FC<FocusableCardProps> = ({
           <View style={styles.badgeContainer}>
             <Text style={styles.badgeText}>{badge}</Text>
           </View>
-        ) : null}
-        {rating ? (
+        ) : (
+          <View />
+        )}
+        {rating && Number(rating) > 0 ? (
           <View style={styles.ratingBadge}>
-            <Text style={styles.ratingText}>⭐ {rating}</Text>
+            <Text style={styles.ratingText}>★ {rating}</Text>
           </View>
         ) : null}
       </View>
@@ -115,11 +117,11 @@ export const FocusableCard: React.FC<FocusableCardProps> = ({
 
 const styles = StyleSheet.create({
   cardContainer: {
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#1C1C1E',
+    backgroundColor: '#16181E',
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.06)',
     marginRight: 14,
   },
   focused: {
@@ -149,7 +151,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: '60%',
+    height: '58%',
   },
   topRow: {
     position: 'absolute',
@@ -162,45 +164,44 @@ const styles = StyleSheet.create({
   },
   badgeContainer: {
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 8,
   },
   badgeText: {
     color: '#000000',
-    fontSize: 10,
-    fontWeight: '900',
-    textTransform: 'uppercase',
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   ratingBadge: {
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    backgroundColor: 'rgba(10, 12, 16, 0.78)',
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 8,
     borderWidth: 0.5,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   ratingText: {
-    color: '#FFD700',
-    fontSize: 10,
-    fontWeight: 'bold',
+    color: '#FBBF24',
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   infoContainer: {
     position: 'absolute',
-    left: 8,
-    right: 8,
-    bottom: 8,
+    left: 10,
+    right: 10,
+    bottom: 10,
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: 'bold',
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   titleFocused: {
     color: colors.focusRing,
   },
   subtitle: {
-    color: '#A0A0A5',
+    color: '#94A3B8',
     fontSize: 11,
     marginTop: 2,
   },

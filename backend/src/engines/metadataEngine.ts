@@ -1,13 +1,16 @@
 import { getSupabaseAdmin } from '../lib/supabase';
 import { normalizeText, parseMediaTitle } from '../lib/normalizer';
+import { extractCanonicalGenres } from './catalogClassifierEngine';
 
 export interface EnrichedMetadataResult {
+  metadataId?: string | null;
   imdbId: string | null;
   poster: string | null;
   backdrop: string | null;
   plot: string | null;
   year: string | null;
   genre: string | null;
+  genres: string[];
   rating: string | null;
 }
 
@@ -15,7 +18,7 @@ function isTitleMatch(query: string, candidate: string): boolean {
   const q = normalizeText(query);
   const c = normalizeText(candidate);
   if (!q || !c) return false;
-  if (q === c || c.includes(q) || q.includes(c)) return true;
+  if (q === c) return true;
 
   const stopWords = new Set([
     'o', 'a', 'os', 'as', 'um', 'uma', 'de', 'da', 'do', 'das', 'dos',
@@ -24,14 +27,21 @@ function isTitleMatch(query: string, candidate: string): boolean {
   ]);
 
   const qWords = q.split(' ').filter((w) => w.length > 1 && !stopWords.has(w));
-  const cWords = new Set(c.split(' ').filter((w) => w.length > 1 && !stopWords.has(w)));
-  if (qWords.length === 0) return false;
+  const cWordsList = c.split(' ').filter((w) => w.length > 1 && !stopWords.has(w));
+  if (qWords.length === 0 || cWordsList.length === 0) return false;
 
+  // Para títulos de 1 palavra (ex: "Melhor", "Dark", "Bleach"), exige match exato das palavras relevantes
+  if (qWords.length === 1 || cWordsList.length === 1) {
+    return qWords.length === cWordsList.length && qWords[0] === cWordsList[0];
+  }
+
+  const cWords = new Set(cWordsList);
   let matches = 0;
   for (const w of qWords) {
     if (cWords.has(w)) matches++;
   }
-  return matches / qWords.length >= 0.5;
+  const maxLen = Math.max(qWords.length, cWords.size);
+  return matches / maxLen >= 0.6;
 }
 
 export async function getOrEnrichMetadata(
@@ -45,23 +55,36 @@ export async function getOrEnrichMetadata(
 
   const db = getSupabaseAdmin();
 
-  // 1. Consulta Cache Global no Supabase
-  const { data: cached } = await db
+  // 1. Consulta Cache Global no Supabase (com ano exato ou qualquer registro do título)
+  let cachedQuery = db
     .from('media_metadata_cache')
     .select('*')
     .eq('media_type', mediaType)
-    .eq('normalized_title', normTitle)
-    .eq('release_year', yearStr)
-    .maybeSingle();
+    .eq('normalized_title', normTitle);
+
+  if (yearStr) {
+    cachedQuery = cachedQuery.eq('release_year', yearStr);
+  }
+
+  const { data: cachedRows } = await cachedQuery.order('updated_at', { ascending: false }).limit(1);
+  const cached = cachedRows?.[0];
 
   if (cached) {
+    const resolvedGenres =
+      Array.isArray(cached.genres) && cached.genres.length > 0
+        ? cached.genres
+        : extractCanonicalGenres(cached.genre);
+    const cachedYear = cached.year_int ? String(cached.year_int) : cached.release_year || null;
+
     return {
+      metadataId: cached.id,
       imdbId: cached.imdb_id,
       poster: cached.poster_url,
       backdrop: cached.backdrop_url,
       plot: cached.plot,
-      year: cached.release_year || null,
-      genre: cached.genre,
+      year: cachedYear,
+      genre: resolvedGenres.length > 0 ? resolvedGenres.join(', ') : cached.genre,
+      genres: resolvedGenres,
       rating: cached.rating,
     };
   }
@@ -73,7 +96,7 @@ export async function getOrEnrichMetadata(
   let backdrop: string | null = null;
   let plot: string | null = null;
   let year: string | null = yearStr || null;
-  let genre: string | null = null;
+  let rawGenreList: string[] = [];
   let rating: string | null = null;
 
   try {
@@ -114,15 +137,20 @@ export async function getOrEnrichMetadata(
           backdrop = meta.background || backdrop;
           plot = meta.description || plot;
           rating = meta.imdbRating ? String(meta.imdbRating) : rating;
-          genre = Array.isArray(meta.genres) ? meta.genres.slice(0, 3).join(', ') : genre;
-          year = meta.releaseInfo ? String(meta.releaseInfo).slice(0, 4) : year;
+          if (Array.isArray(meta.genres) && meta.genres.length > 0) {
+            rawGenreList.push(...meta.genres.map((g: any) => String(g)));
+          }
+          if (meta.releaseInfo) {
+            const yrMatch = String(meta.releaseInfo).match(/(19\d{2}|20[0-3]\d)/);
+            if (yrMatch) year = yrMatch[1];
+          }
         }
       }
     } catch {}
   }
 
-  // Fallback iTunes Brasil (sinopse em PT-BR e pôster em alta resolução)
-  if (!poster || !plot) {
+  // Fallback iTunes Brasil (sinopse em PT-BR, ano e gênero em português)
+  if (!poster || !plot || rawGenreList.length === 0 || !year) {
     try {
       const entity = mediaType === 'series' ? 'tvSeason' : 'movie';
       const itunesRes = await fetch(
@@ -141,33 +169,58 @@ export async function getOrEnrichMetadata(
           if (!plot && match.longDescription) {
             plot = String(match.longDescription);
           }
-          if (!genre && match.primaryGenreName) {
-            genre = String(match.primaryGenreName);
+          if (match.primaryGenreName) {
+            rawGenreList.push(String(match.primaryGenreName));
+          }
+          if (!year && match.releaseDate) {
+            const yrMatch = String(match.releaseDate).match(/^(19\d{2}|20[0-3]\d)/);
+            if (yrMatch) year = yrMatch[1];
           }
         }
       }
     } catch {}
   }
 
-  if (!poster && !plot && !backdrop && !imdbId) {
+  if (!poster && !plot && !backdrop && !imdbId && rawGenreList.length === 0) {
     return null;
   }
 
-  await db.from('media_metadata_cache').upsert(
-    {
-      media_type: mediaType,
-      normalized_title: normTitle,
-      release_year: yearStr,
-      imdb_id: imdbId,
-      poster_url: poster,
-      backdrop_url: backdrop,
-      plot,
-      genre,
-      rating,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'media_type,normalized_title,release_year' }
-  );
+  const canonicalGenres = extractCanonicalGenres(rawGenreList.join(', '));
+  const genreStr = canonicalGenres.length > 0 ? canonicalGenres.join(', ') : rawGenreList.slice(0, 4).join(', ') || null;
+  const yearInt = year && /^(19\d{2}|20[0-3]\d)$/.test(year) ? Number(year) : null;
+  const finalYearKey = yearInt ? String(yearInt) : yearStr;
 
-  return { imdbId, poster, backdrop, plot, year, genre, rating };
+  const { data: savedRow } = await db
+    .from('media_metadata_cache')
+    .upsert(
+      {
+        media_type: mediaType,
+        normalized_title: normTitle,
+        release_year: finalYearKey,
+        year_int: yearInt,
+        imdb_id: imdbId,
+        poster_url: poster,
+        backdrop_url: backdrop,
+        plot,
+        genre: genreStr,
+        genres: canonicalGenres,
+        rating,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'media_type,normalized_title,release_year' }
+    )
+    .select('id')
+    .maybeSingle();
+
+  return {
+    metadataId: savedRow?.id || null,
+    imdbId,
+    poster,
+    backdrop,
+    plot,
+    year: yearInt ? String(yearInt) : year,
+    genre: genreStr,
+    genres: canonicalGenres,
+    rating,
+  };
 }

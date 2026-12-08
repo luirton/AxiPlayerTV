@@ -34,12 +34,14 @@ export async function GET(req: Request) {
         .from('vod_movies')
         .select('*')
         .in('server_id', ctx.enabledServerIds)
+        .eq('is_adult', false)
         .ilike('normalized_title', pattern)
         .limit(60),
       db
         .from('series')
         .select('*')
         .in('server_id', ctx.enabledServerIds)
+        .eq('is_adult', false)
         .ilike('normalized_title', pattern)
         .limit(40),
     ]);
@@ -86,8 +88,12 @@ export async function GET(req: Request) {
         movieDedupe.set(key, {
           stream_id: toSafeId(r.server_id, r.stream_id),
           name: r.raw_name,
+          title: r.title,
           stream_icon: r.poster_url || '',
           rating: r.rating ? String(r.rating) : '0',
+          genres: Array.isArray(r.genres) ? r.genres : [],
+          smart_categories: Array.isArray(r.smart_categories) ? r.smart_categories : [],
+          release_year: r.release_year || null,
           category_id: String(r.category_id || ''),
           container_extension: r.ext || 'mp4',
           direct_source: buildStreamDirectUrl(acc, 'movie', r.stream_id, r.ext || 'mp4', r.direct_url),
@@ -105,8 +111,12 @@ export async function GET(req: Request) {
           series_id: toSafeId(r.server_id, r.external_series_id),
           series_uuid: r.id,
           name: r.raw_name,
+          title: r.title,
           cover: r.poster_url || '',
           rating: r.rating ? String(r.rating) : '0',
+          genres: Array.isArray(r.genres) ? r.genres : [],
+          smart_categories: Array.isArray(r.smart_categories) ? r.smart_categories : [],
+          release_year: r.release_year || null,
           category_id: String(r.category_id || ''),
         });
       }

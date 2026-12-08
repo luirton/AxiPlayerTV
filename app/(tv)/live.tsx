@@ -15,20 +15,50 @@ import { usePathname, useRouter } from 'expo-router';
 import { xtreamClient } from '../../src/services/xtreamClient';
 import { storage } from '../../src/services/storage';
 import { colors } from '../../src/theme/colors';
-import { IptvCategory, LiveChannel, EpgProgram } from '../../src/types/iptv';
+import { IptvCategory, LiveChannel, LivePlaylistGroup, EpgProgram } from '../../src/types/iptv';
 import { TVLiveOSD } from '../../src/components/tv/TVLiveOSD';
+
+function matchCategoryForChannel(
+  allCategories: IptvCategory[],
+  channel?: LiveChannel | null
+): IptvCategory | null {
+  if (!channel || !channel.category_id) return null;
+  const targetCatId = String(channel.category_id);
+  const targetPlaylistId = channel.playlist_id ? String(channel.playlist_id) : '';
+
+  const exact = allCategories.find((c) => String(c.category_id) === targetCatId);
+  if (exact) return exact;
+
+  if (targetPlaylistId) {
+    const byPlaylistAndRaw = allCategories.find(
+      (c) =>
+        c.playlist_id === targetPlaylistId &&
+        (String(c.raw_category_id || '') === targetCatId || String(c.category_id).endsWith(`:${targetCatId}`))
+    );
+    if (byPlaylistAndRaw) return byPlaylistAndRaw;
+  }
+
+  const byRaw = allCategories.find(
+    (c) =>
+      String(c.raw_category_id || '') === targetCatId ||
+      String(c.category_id).endsWith(`:${targetCatId}`)
+  );
+  return byRaw || null;
+}
 
 export default function TVLiveScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const isLiveRoute = !pathname || pathname.includes('/live');
 
-  // Categories & Channels State
+  // Categories, IPTV Playlist Groups & Channels State
+  const [playlistGroups, setPlaylistGroups] = useState<LivePlaylistGroup[]>([]);
   const [categories, setCategories] = useState<IptvCategory[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<IptvCategory | null>(null);
   const [channels, setChannels] = useState<LiveChannel[]>([]);
   const [activeChannel, setActiveChannel] = useState<LiveChannel | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
+  const [drawerOpenSeq, setDrawerOpenSeq] = useState<number>(0);
 
   // Stream & Video Player State
   const [streamUrl, setStreamUrl] = useState<string>('');
@@ -58,6 +88,7 @@ export default function TVLiveScreen() {
   const lastBackPressRef = useRef<number>(0);
   const activeChannelRef = useRef<LiveChannel | null>(null);
   const channelsRef = useRef<LiveChannel[]>([]);
+  const drawerDismissInnerRef = useRef<(() => boolean) | null>(null);
 
   // Ciclo nativo de restauração de foco em tela cheia (hasTVPreferredFocus: false -> true)
   const [fullscreenRestorePulse, setFullscreenRestorePulse] = useState<boolean>(true);
@@ -138,18 +169,38 @@ export default function TVLiveScreen() {
       const favIds = await storage.getFavorites();
       setFavoriteIds(favIds);
 
-      // Fetch live categories from Xtream API
-      const cats = await xtreamClient.getLiveCategories();
-      const allCategories: IptvCategory[] = [];
+      // Fetch live categories grouped by IPTV playlist (Lista IPTV -> Categorias -> Canais)
+      let groups = await xtreamClient.getLivePlaylistGroups();
+      if (!groups || groups.length === 0) {
+        const fallbackCats = await xtreamClient.getLiveCategories();
+        if (fallbackCats.length > 0) {
+          const fallbackName = profile.name || 'Minha Lista IPTV';
+          groups = [
+            {
+              playlistId: profile.id || 'default_list',
+              playlistName: fallbackName,
+              categories: fallbackCats.map((c) => ({
+                ...c,
+                playlist_id: profile.id || 'default_list',
+                playlist_name: fallbackName,
+              })),
+            },
+          ];
+        }
+      }
 
-      // Add "Favoritos" category if there are saved favorites
+      setPlaylistGroups(groups);
+
+      const allCategories: IptvCategory[] = [];
       if (favIds.length > 0) {
         allCategories.push({
           category_id: 'favorites',
           category_name: '⭐ Favoritos',
         });
       }
-      allCategories.push(...cats);
+      for (const g of groups) {
+        allCategories.push(...g.categories);
+      }
       setCategories(allCategories);
 
       // Restore last watched channel or fallback to first real channel category
@@ -157,13 +208,12 @@ export default function TVLiveScreen() {
       let initialCategory: IptvCategory | null = null;
 
       if (lastChannel && lastChannel.category_id && lastChannel.category_id !== 'favorites') {
-        const matchingCat = cats.find((c) => String(c.category_id) === String(lastChannel.category_id));
-        if (matchingCat) initialCategory = matchingCat;
+        initialCategory = matchCategoryForChannel(allCategories, lastChannel);
       }
 
-      // Se não encontrou categoria do último canal, inicia pela primeira categoria real (cats[0]) com todos os canais
-      if (!initialCategory && cats.length > 0) {
-        initialCategory = cats[0];
+      // Se não encontrou categoria do último canal, inicia pela primeira categoria da primeira lista IPTV
+      if (!initialCategory && groups.length > 0 && groups[0].categories.length > 0) {
+        initialCategory = groups[0].categories[0];
       } else if (!initialCategory && allCategories.length > 0) {
         initialCategory = allCategories[0];
       }
@@ -171,7 +221,7 @@ export default function TVLiveScreen() {
       setSelectedCategory(initialCategory);
 
       if (initialCategory) {
-        await loadCategoryChannels(initialCategory.category_id, lastChannel || undefined);
+        await loadCategoryChannels(initialCategory.category_id, lastChannel || undefined, true);
       }
       // Inicia direto em tela cheia com o overlay de controles visível por 6 segundos
       setIsDrawerOpen(false);
@@ -249,7 +299,11 @@ export default function TVLiveScreen() {
   }, []);
 
   // Load Channels for a Category
-  const loadCategoryChannels = async (categoryId: string, preferredChannel?: LiveChannel) => {
+  const loadCategoryChannels = async (
+    categoryId: string,
+    preferredChannel?: LiveChannel,
+    autoTune: boolean = false
+  ) => {
     try {
       let list: LiveChannel[] = [];
 
@@ -261,13 +315,15 @@ export default function TVLiveScreen() {
 
       setChannels(list);
 
-      const targetChannel =
-        preferredChannel && list.some((c) => String(c.stream_id) === String(preferredChannel.stream_id))
-          ? preferredChannel
-          : list[0] || null;
+      if (autoTune) {
+        const targetChannel =
+          preferredChannel && list.some((c) => String(c.stream_id) === String(preferredChannel.stream_id))
+            ? list.find((c) => String(c.stream_id) === String(preferredChannel.stream_id)) || preferredChannel
+            : list[0] || null;
 
-      if (targetChannel) {
-        tuneChannel(targetChannel, true, true);
+        if (targetChannel) {
+          tuneChannel(targetChannel, true, true);
+        }
       }
     } catch (err) {
       console.error('Failed to load category channels:', err);
@@ -514,8 +570,11 @@ export default function TVLiveScreen() {
         setShowEpgModal(false);
         return true;
       }
-      // Se estiver no Guia de Canais e apertar Voltar, fecha o guia e volta ao overlay do vídeo
+      // Se estiver no Guia de Canais e apertar Voltar: fecha teclado de busca se aberto, senão fecha o guia
       if (isDrawerOpen) {
+        if (drawerDismissInnerRef.current?.()) {
+          return true;
+        }
         setIsDrawerOpen(false);
         openOverlay(5000);
         return true;
@@ -559,35 +618,51 @@ export default function TVLiveScreen() {
     handleReturnToPreviousChannel,
   ]);
 
-  // Handle Category Select
+  // Handle Category Select (carrega os canais da categoria mantendo o vídeo atual sem interrupção)
   const handleCategorySelect = (cat: IptvCategory) => {
     setSelectedCategory(cat);
-    loadCategoryChannels(cat.category_id);
+    loadCategoryChannels(cat.category_id, undefined, false);
   };
 
-  // Handle Channel Select from Drawer: se for o mesmo canal não recarrega o vídeo; se for outro, troca
+  // Busca canais ao vivo em todas as listas IPTV
+  const handleSearchLiveChannels = useCallback(async (query: string): Promise<LiveChannel[]> => {
+    return xtreamClient.searchLiveChannelsAcrossPlaylists(query);
+  }, []);
+
+  // Handle Channel Select from Drawer (ou da Busca): sincroniza categoria/lista se veio de outra lista e sintoniza
   const handleChannelSelect = (channel: LiveChannel) => {
     setIsDrawerOpen(false);
+    const matchedCat = matchCategoryForChannel(categories, channel);
+    if (matchedCat && selectedCategory?.category_id !== 'favorites' && matchedCat.category_id !== selectedCategory?.category_id) {
+      setSelectedCategory(matchedCat);
+      loadCategoryChannels(matchedCat.category_id, undefined, false);
+    }
     const currentChan = activeChannelRef.current || activeChannel;
     if (currentChan && String(currentChan.stream_id) === String(channel.stream_id)) {
       showZappingBanner(3500);
       return;
     }
-    tuneChannel(channel, true);
+    tuneChannel(matchedCat ? { ...channel, category_id: matchedCat.category_id, playlist_id: matchedCat.playlist_id } : channel, true);
   };
 
-  // Abre o Guia garantindo que a categoria e o canal ativo estejam selecionados
+  // Abre o Guia garantindo que a lista IPTV esteja aberta e a categoria selecionada receba foco
   const openChannelMenu = () => {
     closeOverlay();
     closeZappingBanner();
     const currentChan = activeChannelRef.current || activeChannel;
-    if (currentChan && currentChan.category_id && selectedCategory?.category_id !== currentChan.category_id) {
-      const matchCat = categories.find((c) => String(c.category_id) === String(currentChan.category_id));
+    if (
+      currentChan &&
+      currentChan.category_id &&
+      selectedCategory?.category_id !== 'favorites' &&
+      selectedCategory?.category_id !== currentChan.category_id
+    ) {
+      const matchCat = matchCategoryForChannel(categories, currentChan);
       if (matchCat) {
         setSelectedCategory(matchCat);
-        loadCategoryChannels(matchCat.category_id, currentChan);
+        loadCategoryChannels(matchCat.category_id, currentChan, false);
       }
     }
+    setDrawerOpenSeq((seq) => seq + 1);
     setIsDrawerOpen(true);
   };
 
@@ -731,13 +806,17 @@ export default function TVLiveScreen() {
       {/* 3. On-Screen Display (OSD): Overlay do Player, Gaveta de Canais & Mini-Banner de Zapping */}
       <TVLiveOSD
         isDrawerOpen={isDrawerOpen}
+        drawerOpenSeq={drawerOpenSeq}
+        drawerDismissInnerRef={drawerDismissInnerRef}
         onCloseDrawer={() => {
           setIsDrawerOpen(false);
           openOverlay(5000);
         }}
+        playlistGroups={playlistGroups}
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={handleCategorySelect}
+        onSearchChannels={handleSearchLiveChannels}
         channels={channels}
         activeChannel={activeChannel}
         onSelectChannel={handleChannelSelect}

@@ -32,6 +32,25 @@ export interface IptvCategory {
   category_id: string;
   category_name: string;
   parent_id?: number;
+  playlist_id?: string;
+  playlist_name?: string;
+  raw_category_id?: string;
+  server_id?: string;
+  count?: number;
+}
+
+export interface VodCatalogFacets {
+  categories: IptvCategory[];
+  smartCategories: IptvCategory[];
+  genres: { name: string; count: number }[];
+  years: { year: number; count: number }[];
+}
+
+export interface LivePlaylistGroup {
+  playlistId: string;
+  playlistName: string;
+  serverId?: string;
+  categories: IptvCategory[];
 }
 
 export type Category = IptvCategory;
@@ -52,14 +71,25 @@ export interface LiveChannel {
   tv_archive?: number;
   direct_source?: string;
   tv_archive_duration?: number;
+  playlist_id?: string;
+  playlist_name?: string;
+  server_id?: string;
+  raw_stream_id?: string | number;
 }
 
 export interface VodMovie {
   num?: number;
   name: string;
+  title?: string;
   stream_type?: string;
   stream_id: number;
   stream_icon?: string;
+  backdrop_url?: string;
+  plot?: string;
+  genre?: string;
+  genres?: string[];
+  smart_categories?: string[];
+  release_year?: number | null;
   rating?: string;
   rating_5based?: number;
   added?: string;
@@ -72,12 +102,16 @@ export interface VodMovie {
 export interface SeriesItem {
   num?: number;
   name: string;
+  title?: string;
   series_id: number;
   cover?: string;
   plot?: string;
   cast?: string;
   director?: string;
   genre?: string;
+  genres?: string[];
+  smart_categories?: string[];
+  release_year?: number | null;
   releaseDate?: string;
   last_modified?: string;
   rating?: string;

@@ -1,7 +1,10 @@
+import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { buildStreamDirectUrl, resolveProfileContext } from '@/lib/authContext';
+import { extractCanonicalGenres } from '@/engines/catalogClassifierEngine';
 
 const QUALITY_RANK: Record<string, number> = { '4K': 4, FHD: 3, HD: 2, SD: 1 };
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function toSafeMovieNumericId(serverIdx: number, rawStreamId: string): number {
   const num = Number(rawStreamId);
@@ -16,7 +19,26 @@ function toSafeMovieNumericId(serverIdx: number, rawStreamId: string): number {
   return Math.abs(hash) || 1;
 }
 
+function applyYearFilter(query: any, yearParam: string) {
+  if (!yearParam || yearParam === 'all') return query;
+  if (yearParam === 'classic') {
+    return query.lte('release_year', 2009);
+  }
+  const rangeMatch = yearParam.match(/^(\d{4})-(\d{4})$/);
+  if (rangeMatch) {
+    const minY = Number(rangeMatch[1]);
+    const maxY = Number(rangeMatch[2]);
+    return query.gte('release_year', Math.min(minY, maxY)).lte('release_year', Math.max(minY, maxY));
+  }
+  const singleYear = Number(yearParam);
+  if (!isNaN(singleYear) && singleYear >= 1900 && singleYear <= 2100) {
+    return query.eq('release_year', singleYear);
+  }
+  return query;
+}
+
 export async function GET(req: Request) {
+  const startedAt = performance.now();
   try {
     const ctx = await resolveProfileContext(req);
     if (!ctx) {
@@ -28,15 +50,50 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url);
     const categoryParam = url.searchParams.get('categoryId') || '';
+    const genresParam = (url.searchParams.get('genres') || '').trim();
+    const yearParam = (url.searchParams.get('year') || '').trim();
     const sort = url.searchParams.get('sort') || 'default';
-    const limit = Math.min(4000, Math.max(1, Number(url.searchParams.get('limit') || 1500)));
+    const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit') || 2500)));
+
+    const rawGenresList = genresParam
+      ? genresParam
+          .split(',')
+          .map((g) => g.normalize('NFC').trim())
+          .filter(Boolean)
+      : [];
+
+    // Normaliza no servidor qualquer variação de acentuação/idioma para o gênero canônico exato gravado no banco
+    const selectedGenres = Array.from(
+      new Set(
+        rawGenresList.flatMap((g) => {
+          const canonical = extractCanonicalGenres(g);
+          return canonical.length > 0 ? canonical : [g.normalize('NFC')];
+        })
+      )
+    );
 
     const db = getSupabaseAdmin();
     let categoryUuids: string[] | null = null;
+    let smartCategoryNames: string[] = [];
+    let allowAdult = false;
 
-    if (categoryParam && categoryParam !== 'all' && categoryParam !== 'favorites') {
+    if (categoryParam.startsWith('smart:')) {
+      smartCategoryNames = categoryParam
+        .slice(6)
+        .split('|')
+        .map((s) => s.normalize('NFC').trim())
+        .filter(Boolean)
+        .map((s) => (s === 'Animes & Crunchyroll' ? 'Animes' : s));
+
+      if (smartCategoryNames.includes('Adulto (+18)')) {
+        allowAdult = true;
+      }
+    } else if (categoryParam && categoryParam !== 'all' && categoryParam !== 'favorites') {
       if (categoryParam.startsWith('norm:')) {
         const normName = categoryParam.slice(5);
+        if (/\b(xxx|adulto|adultos|erotico|porn)\b/i.test(normName)) {
+          allowAdult = true;
+        }
         const { data: catRows } = await db
           .from('categories')
           .select('id')
@@ -45,45 +102,76 @@ export async function GET(req: Request) {
           .eq('normalized_name', normName);
         categoryUuids = (catRows || []).map((c: any) => c.id);
       } else {
+        const isUuid = UUID_REGEX.test(categoryParam);
         const { data: catRows } = await db
           .from('categories')
-          .select('id')
+          .select('id, normalized_name')
           .in('server_id', ctx.enabledServerIds)
           .eq('media_type', 'movie')
-          .or(`id.eq.${categoryParam},external_id.eq.${categoryParam}`);
+          .or(isUuid ? `id.eq.${categoryParam},external_id.eq.${categoryParam}` : `external_id.eq.${categoryParam}`);
         categoryUuids = (catRows || []).map((c: any) => c.id);
+        if ((catRows || []).some((c: any) => /\b(xxx|adulto|adultos|erotico|porn)\b/i.test(c.normalized_name || ''))) {
+          allowAdult = true;
+        }
       }
 
-      if (categoryUuids.length === 0) {
+      if (!categoryUuids || categoryUuids.length === 0) {
         return Response.json({ ok: true, movies: [] });
       }
     }
 
-    let query = db
-      .from('vod_movies')
-      .select('*, meta:media_metadata_cache(poster_url, rating, plot, backdrop_url)')
-      .in('server_id', ctx.enabledServerIds);
+    const buildMoviesQuery = () => {
+      let q = db
+        .from('vod_movies')
+        .select('*, meta:media_metadata_cache(poster_url, rating, plot, backdrop_url, genres, year_int)')
+        .in('server_id', ctx.enabledServerIds);
 
-    if (categoryUuids) {
-      query = query.in('category_id', categoryUuids);
+      if (!allowAdult) {
+        q = q.eq('is_adult', false);
+      } else if (smartCategoryNames.includes('Adulto (+18)')) {
+        q = q.eq('is_adult', true);
+      }
+
+      const nonAdultSmartNames = smartCategoryNames.filter((s) => s !== 'Adulto (+18)');
+      if (nonAdultSmartNames.length > 0) {
+        q = q.contains('smart_categories', nonAdultSmartNames);
+      } else if (categoryUuids) {
+        q = q.in('category_id', categoryUuids);
+      }
+
+      if (selectedGenres.length > 0) {
+        q = q.contains('genres', selectedGenres);
+      }
+
+      q = applyYearFilter(q, yearParam);
+
+      if (sort === 'asc') {
+        q = q.order('title', { ascending: true });
+      } else if (sort === 'desc') {
+        q = q.order('title', { ascending: false });
+      } else if (sort === 'year_desc') {
+        q = q.order('release_year', { ascending: false, nullsFirst: false });
+      } else {
+        q = q.order('sort_order', { ascending: true });
+      }
+      return q;
+    };
+
+    const rows: any[] = [];
+    const pageSize = 1000;
+    for (let offset = 0; offset < limit; offset += pageSize) {
+      const end = Math.min(offset + pageSize - 1, limit - 1);
+      const { data: page, error } = await buildMoviesQuery().range(offset, end);
+      if (error) throw new Error(error.message);
+      if (!page || page.length === 0) break;
+      rows.push(...page);
+      if (page.length < end - offset + 1) break;
     }
-
-    if (sort === 'asc') {
-      query = query.order('title', { ascending: true });
-    } else if (sort === 'desc') {
-      query = query.order('title', { ascending: false });
-    } else {
-      query = query.order('sort_order', { ascending: true });
-    }
-
-    const { data: rows, error } = await query.limit(limit);
-    if (error) throw new Error(error.message);
 
     const serverIndexMap = new Map<string, number>();
     ctx.enabledServerIds.forEach((id, idx) => serverIndexMap.set(id, idx));
     const multiServer = ctx.enabledServerIds.length > 1;
 
-    // Deduplica títulos idênticos entre servidores diferentes no modo Multi-Servidor Unificado
     const dedupedMap = new Map<string, any>();
 
     for (const r of rows || []) {
@@ -92,20 +180,29 @@ export async function GET(req: Request) {
 
       const srvIdx = serverIndexMap.get(r.server_id) || 0;
       const safeId = toSafeMovieNumericId(srvIdx, r.stream_id);
-      const dedupeKey = multiServer
-        ? `${r.normalized_title}|${r.release_year || ''}`
-        : `${r.server_id}:${r.stream_id}`;
+      const resolvedYear = r.release_year || r.meta?.year_int || null;
+      const dedupeKey =
+        multiServer || smartCategoryNames.length > 0 || selectedGenres.length > 0 || yearParam
+          ? `${r.normalized_title}|${resolvedYear || ''}`
+          : `${r.server_id}:${r.stream_id}`;
 
       const candidateRank = (100 - acc.priority) * 10 + (QUALITY_RANK[r.quality_tag || ''] || 0);
       const existing = dedupedMap.get(dedupeKey);
 
+      const rowGenres: string[] = Array.isArray(r.genres) ? r.genres : [];
+      const rowSmartCats: string[] = Array.isArray(r.smart_categories) ? r.smart_categories : [];
+
       if (!existing || candidateRank > existing._rank) {
         const enrichedPoster = r.poster_url || r.meta?.poster_url || '';
         const enrichedRating = r.rating ? String(r.rating) : r.meta?.rating || '0';
+        const mergedGenres = existing
+          ? Array.from(new Set([...(existing.genres || []), ...rowGenres]))
+          : rowGenres;
 
         dedupedMap.set(dedupeKey, {
-          num: dedupedMap.size + 1,
+          num: existing ? existing.num : dedupedMap.size + 1,
           name: r.raw_name,
+          title: r.title,
           stream_type: 'movie',
           stream_id: safeId,
           raw_stream_id: r.stream_id,
@@ -113,6 +210,12 @@ export async function GET(req: Request) {
           account_id: acc.id,
           server_name: acc.profile_name,
           stream_icon: enrichedPoster,
+          backdrop_url: r.backdrop_url || r.meta?.backdrop_url || '',
+          plot: r.plot || r.meta?.plot || '',
+          genre: mergedGenres.join(', '),
+          genres: mergedGenres,
+          smart_categories: rowSmartCats,
+          release_year: resolvedYear,
           rating: enrichedRating,
           rating_5based: Number(enrichedRating) ? Number((Number(enrichedRating) / 2).toFixed(1)) : 0,
           added: r.added_at || '',
@@ -121,13 +224,31 @@ export async function GET(req: Request) {
           direct_source: buildStreamDirectUrl(acc, 'movie', r.stream_id, r.ext || 'mp4', r.direct_url),
           _rank: candidateRank,
         });
+      } else if (existing && rowGenres.length > 0) {
+        existing.genres = Array.from(new Set([...(existing.genres || []), ...rowGenres]));
+        existing.genre = existing.genres.join(', ');
       }
     }
 
     const movies = Array.from(dedupedMap.values()).map(({ _rank, ...item }) => item);
+    metric('catalog.movies.requests', 1, {
+      filtered_genre: String(selectedGenres.length > 0),
+      filtered_year: String(Boolean(yearParam)),
+      smart_view: String(smartCategoryNames.length > 0),
+      outcome: 'success',
+    });
+
     return Response.json({ ok: true, movies });
   } catch (err: any) {
+    metric('catalog.movies.requests', 1, {
+      filtered_genre: 'false',
+      filtered_year: 'false',
+      smart_view: 'false',
+      outcome: 'error',
+    });
     console.error('Error in GET /api/v1/catalog/movies:', err);
     return Response.json({ ok: false, error: err?.message || 'Erro ao buscar filmes' }, { status: 500 });
+  } finally {
+    metric('catalog.movies.duration_ms', performance.now() - startedAt);
   }
 }

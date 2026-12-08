@@ -4,9 +4,11 @@ import {
   EpgProgram,
   IptvCategory,
   LiveChannel,
+  LivePlaylistGroup,
   SavedAccount,
   SeriesInfoResponse,
   SeriesItem,
+  VodCatalogFacets,
   VodMovie,
 } from '../types/iptv';
 import { fetchAndParseM3u } from './m3uParser';
@@ -131,6 +133,9 @@ export const backendApi = {
       clearTimeout(timer);
 
       const json = await res.json().catch(() => null);
+      if (res.status === 401 && !path.startsWith('/api/v1/auth/')) {
+        await this.setSessionToken(null);
+      }
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || `HTTP ${res.status}`);
       }
@@ -189,9 +194,11 @@ export const backendApi = {
     try {
       const existingToken = await this.getSessionToken();
       if (existingToken) {
-        // Valida sessão rápida
+        // Valida sessão rápida e garante que ao menos 1 servidor IPTV ainda exista no banco (ex: pós-reset do banco)
         const statusRes = await this.request('/api/v1/sync/status', { timeoutMs: 7000 }).catch(() => null);
-        if (statusRes?.ok) return true;
+        if (statusRes?.ok && Array.isArray(statusRes.servers) && statusRes.servers.length > 0) {
+          return true;
+        }
       }
 
       await this.connectAccount({
@@ -505,12 +512,44 @@ export const backendApi = {
     });
   },
 
+  async triggerCatalogClassification(wait = false, batchSize = 60): Promise<any> {
+    return this.request('/api/v1/catalog/classify', {
+      method: 'POST',
+      body: { wait, batchSize },
+      timeoutMs: wait ? 120000 : 15000,
+    });
+  },
+
   async getCategories(type: 'live' | 'movie' | 'series'): Promise<IptvCategory[]> {
     const res = await this.request<{ categories: IptvCategory[] }>(
       `/api/v1/catalog/categories?type=${type}`,
       { timeoutMs: 10000 }
     );
     return res.categories || [];
+  },
+
+  async getVodFacets(type: 'movie' | 'series'): Promise<VodCatalogFacets> {
+    const res = await this.request<{
+      categories?: IptvCategory[];
+      smartCategories?: IptvCategory[];
+      genres?: { name: string; count: number }[];
+      years?: { year: number; count: number }[];
+    }>(`/api/v1/catalog/categories?type=${type}`, { timeoutMs: 12000 });
+
+    return {
+      categories: res.categories || [],
+      smartCategories: res.smartCategories || [],
+      genres: res.genres || [],
+      years: res.years || [],
+    };
+  },
+
+  async getLivePlaylistGroups(): Promise<LivePlaylistGroup[]> {
+    const res = await this.request<{ playlistGroups?: LivePlaylistGroup[] }>(
+      `/api/v1/catalog/categories?type=live&grouped=1`,
+      { timeoutMs: 12000 }
+    );
+    return res.playlistGroups || [];
   },
 
   async getLiveStreams(categoryId?: string): Promise<LiveChannel[]> {
@@ -522,13 +561,31 @@ export const backendApi = {
     return res.channels || [];
   },
 
-  async getMovies(categoryId?: string, sort: 'default' | 'asc' | 'desc' = 'default'): Promise<VodMovie[]> {
+  async searchLiveChannels(query: string, limit = 200): Promise<LiveChannel[]> {
+    const res = await this.request<{ channels: LiveChannel[] }>(
+      `/api/v1/catalog/live?q=${encodeURIComponent(query)}&limit=${limit}`,
+      { timeoutMs: 12000 }
+    );
+    return res.channels || [];
+  },
+
+  async getMovies(
+    categoryId?: string,
+    sort: 'default' | 'asc' | 'desc' | 'year_desc' = 'default',
+    filters?: { genres?: string[]; year?: string }
+  ): Promise<VodMovie[]> {
     const params = new URLSearchParams();
     if (categoryId) params.set('categoryId', categoryId);
     if (sort) params.set('sort', sort);
+    if (filters?.genres && filters.genres.length > 0) {
+      params.set('genres', filters.genres.join(','));
+    }
+    if (filters?.year && filters.year !== 'all') {
+      params.set('year', filters.year);
+    }
     const res = await this.request<{ movies: VodMovie[] }>(
       `/api/v1/catalog/movies?${params.toString()}`,
-      { timeoutMs: 15000 }
+      { timeoutMs: 18000 }
     );
     return res.movies || [];
   },
@@ -545,13 +602,23 @@ export const backendApi = {
     };
   },
 
-  async getSeries(categoryId?: string, sort: 'default' | 'asc' | 'desc' = 'default'): Promise<SeriesItem[]> {
+  async getSeries(
+    categoryId?: string,
+    sort: 'default' | 'asc' | 'desc' | 'year_desc' = 'default',
+    filters?: { genres?: string[]; year?: string }
+  ): Promise<SeriesItem[]> {
     const params = new URLSearchParams();
     if (categoryId) params.set('categoryId', categoryId);
     if (sort) params.set('sort', sort);
+    if (filters?.genres && filters.genres.length > 0) {
+      params.set('genres', filters.genres.join(','));
+    }
+    if (filters?.year && filters.year !== 'all') {
+      params.set('year', filters.year);
+    }
     const res = await this.request<{ series: SeriesItem[] }>(
       `/api/v1/catalog/series?${params.toString()}`,
-      { timeoutMs: 15000 }
+      { timeoutMs: 18000 }
     );
     return res.series || [];
   },
